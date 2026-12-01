@@ -56,9 +56,9 @@ const (
 	connectivityRevisionVolumeName   = "clabwire-revision"
 	peerDirectoryVolumeName          = "node-peer-directory"
 	connectivityRevisionMountPath    = clabernetesinternaldirectruntime.ConnectivityRevisionRoot
-	hostNetworkNamespaceName         = "worker-host-network-namespace"
-	hostNetworkNamespaceSourcePath   = "/proc/1/ns"
-	hostNetworkNamespaceMountPath    = "/var/run/clabernetes/host-network-namespaces"
+	hostProcName                     = "worker-host-proc"
+	hostProcSourcePath               = "/proc"
+	hostProcMountPath                = clabernetesinternaldirectruntime.HostProcMountPath
 	lifecycleVolumeName              = "node-lifecycle-manager"
 	lifecycleCacheVolumeName         = "worker-runtime-binary-cache"
 	lifecycleBinaryRoot              = "/var/lib/clabernetes/lifecycle-bin"
@@ -576,9 +576,9 @@ func Render(plan clabernetesinternaldeviceplan.Plan,
 	if hasImportedEndpointLifecycle(normalized) {
 		hostPathType := k8scorev1.HostPathDirectory
 		volumes = append(volumes, k8scorev1.Volume{
-			Name: hostNetworkNamespaceName,
+			Name: hostProcName,
 			VolumeSource: k8scorev1.VolumeSource{HostPath: &k8scorev1.HostPathVolumeSource{
-				Path: hostNetworkNamespaceSourcePath, Type: &hostPathType,
+				Path: hostProcSourcePath, Type: &hostPathType,
 			}},
 		})
 	}
@@ -2735,8 +2735,8 @@ func renderHelpers(
 		connectivityMounts = append(
 			connectivityMounts,
 			k8scorev1.VolumeMount{
-				Name:      hostNetworkNamespaceName,
-				MountPath: hostNetworkNamespaceMountPath,
+				Name:      hostProcName,
+				MountPath: hostProcMountPath,
 				ReadOnly:  true,
 			},
 		)

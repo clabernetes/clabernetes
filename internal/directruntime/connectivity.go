@@ -36,9 +36,12 @@ const (
 	ConnectivityRevisionSchemaVersion = "c9s.direct-connectivity/v1alpha1"
 	// MaximumConnectivityRevisionJSONSize keeps the projected revision below ConfigMap limits.
 	MaximumConnectivityRevisionJSONSize = 768 << 10
-	// HostNetworkNamespacePath is the read-only mount used only by the privileged connectivity
-	// helper to execute imported host-side endpoint fixups. Device containers never receive it.
-	HostNetworkNamespacePath = "/var/run/clabernetes/host-network-namespaces/net"
+	// HostProcMountPath is the read-only worker procfs mount given only to the privileged
+	// connectivity helper; mounting /proc itself keeps SELinux from denying the bind.
+	HostProcMountPath = "/var/run/clabernetes/host-proc"
+	// HostNetworkNamespacePath is the worker network namespace used for imported host-side
+	// endpoint fixups. Device containers never receive it.
+	HostNetworkNamespacePath = HostProcMountPath + "/1/ns/net"
 	podNetworkNamespacePath  = "/proc/self/ns/net"
 )
 

@@ -662,7 +662,7 @@ func TestRenderScopesHostNamespaceToImportedEndpointHelper(t *testing.T) {
 	hostVolumeName := ""
 
 	for _, volume := range pod.Volumes {
-		if volume.HostPath != nil && volume.HostPath.Path == "/proc/1/ns" &&
+		if volume.HostPath != nil && volume.HostPath.Path == "/proc" &&
 			volume.HostPath.Type != nil && *volume.HostPath.Type == k8scorev1.HostPathDirectory {
 			hostVolumeName = volume.Name
 		}
@@ -678,7 +678,7 @@ func TestRenderScopesHostNamespaceToImportedEndpointHelper(t *testing.T) {
 		!slices.Contains(connectivity.Args, "--revision") ||
 		!hasReadOnlyMount(
 			connectivity,
-			"/var/run/clabernetes/host-network-namespaces",
+			"/var/run/clabernetes/host-proc",
 		) {
 		t.Fatalf("imported endpoint connectivity helper = %#v", connectivity)
 	}
