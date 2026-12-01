@@ -26,11 +26,11 @@ func testBootstrapResourceMaps() (
 	map[string]clabernetesapisv1alpha1.ResourceRequirements,
 ) {
 	return map[string]clabernetesapisv1alpha1.ResourceRequirements{
-			"nokia_srlinux": testResources("2", "2Gi"),
-			"linux":         testResources("200m", "512Mi"),
-		}, map[string]clabernetesapisv1alpha1.ResourceRequirements{
-			"^registry\\.example/srl:.*$": testResources("3", "3Gi"),
-		}
+		"nokia_srlinux": testResources("2", "2Gi"),
+		"linux":         testResources("200m", "512Mi"),
+	}, map[string]clabernetesapisv1alpha1.ResourceRequirements{
+		"^registry\\.example/srl:.*$": testResources("3", "3Gi"),
+	}
 }
 
 func TestMergeFromBootstrapConfigResourceMaps(t *testing.T) {

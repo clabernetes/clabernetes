@@ -69,7 +69,8 @@ func TestCEOSBootsAndReachesLinux(t *testing.T) {
 		"deployment/l1",
 	)
 
-	assertManagementAllocation(t, namespace)
+	managementAddress := assertManagementAllocation(t, namespace)
+	assertCEOSManagementInterface(t, namespace, managementAddress)
 	waitForDatapath(t, namespace)
 	testLinkChanges(t, namespace)
 }
@@ -132,7 +133,7 @@ spec:
 
 // assertManagementAllocation checks the Node's allocated management address in its network
 // namespace. The management allocation is independent of the Pod's CNI address.
-func assertManagementAllocation(t *testing.T, namespace string) {
+func assertManagementAllocation(t *testing.T, namespace string) string {
 	t.Helper()
 	address := strings.TrimSpace(string(runKubectl(t,
 		"get", "nodes.c9s.run", "ceos1", "--namespace", namespace,
@@ -146,6 +147,18 @@ func assertManagementAllocation(t *testing.T, namespace string) {
 	if !strings.Contains(output, "inet "+address+" ") {
 		t.Fatalf("management allocation %q is not realized: %s", address, output)
 	}
+
+	return address
+}
+
+// assertCEOSManagementInterface checks the switch itself owns the allocated management
+// address on Management0. cEOS builds Management0 from the Linux management leg, so a Linux
+// interface holding the address does not prove the switch took it over.
+func assertCEOSManagementInterface(t *testing.T, namespace, address string) {
+	t.Helper()
+	waitForCEOSOutput(t, namespace, "show interfaces Management0", func(output string) bool {
+		return strings.Contains(output, "Management0") && strings.Contains(output, address)
+	})
 }
 
 func waitForDatapath(t *testing.T, namespace string) {
