@@ -1249,6 +1249,27 @@ func appendExecActions(
 // consumes this name as its management port unless its evaluated configuration names another.
 const defaultManagementDeviceInterface = "eth0"
 
+// managementInterfaceEnvironment declares the Linux management port a kind consumes. cEOS sets
+// it to eth0 while exposing the device-visible name Management0 through MgmtIntf.
+const managementInterfaceEnvironment = "MGMT_INTF"
+
+// managementDeviceInterface is the Linux name of a Node's management leg. A kind may publish a
+// device-visible interface name in MgmtIntf while telling the image which Linux port to consume
+// through the containerlab MGMT_INTF environment contract (cEOS builds Management0 from eth0).
+// Prefer that declared Linux identity, then the evaluated interface name, then the
+// primary-interface default.
+func managementDeviceInterface(node *EvaluatedNode) string {
+	if name := strings.TrimSpace(node.Config.Env[managementInterfaceEnvironment]); name != "" {
+		return name
+	}
+
+	if node.Config.MgmtIntf != "" {
+		return node.Config.MgmtIntf
+	}
+
+	return defaultManagementDeviceInterface
+}
+
 // appendManagementPlan records one management entry per logical Node even when the controller
 // allocated no addresses: the package-declared management interface must ride the plan so
 // runtime completion can rehydrate it after planning. A namespace-owning Node with a complete
@@ -1289,10 +1310,7 @@ func interpositionContract(
 	node *EvaluatedNode,
 	management *ManagementInput,
 ) *ManagementInterposition {
-	deviceInterface := node.Config.MgmtIntf
-	if deviceInterface == "" {
-		deviceInterface = defaultManagementDeviceInterface
-	}
+	deviceInterface := managementDeviceInterface(node)
 
 	contract := &ManagementInterposition{
 		DeviceInterface: deviceInterface,
