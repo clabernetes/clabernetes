@@ -170,3 +170,28 @@ changes continue to reconcile Nodes after an API watch interruption.
 - The embedded Kubernetes modules moved to 0.37.2 as part of the containerlab 0.83 update described
 in the [0.11 notes](/docs/release-notes/0.11#containerlab-083).
 [#388](https://github.com/clabernetes/clabernetes/pull/388)
+
+## Patches
+
+### 0.12.1
+
+2026-12-02 · [Full Changelog](https://github.com/clabernetes/clabernetes/compare/v0.12.0...v0.12.1)
+
+- cEOS nodes boot with a working `Management0` again. Under direct management the Linux side of
+  the management leg was named `Management0` after the device-visible interface, but the cEOS
+  image builds `Management0` from Linux `eth0` (`MGMT_INTF=eth0` in containerlab), so the switch
+  never saw its management port and `show ip interface brief` listed only the dataplane
+  interfaces. c9s now resolves the leg from the `MGMT_INTF` environment contract first, then the
+  evaluated `MgmtIntf`, then containerlab's `eth0` default; SR Linux keeps `mgmt0` and kinds
+  without a declaration keep `eth0`. The cEOS e2e suite now asserts the allocated management
+  address on the switch's `Management0` itself rather than only on the Linux interface.
+  [#404](https://github.com/clabernetes/clabernetes/pull/404)
+- Lab Pods start on SELinux-enforcing hosts. The privileged `clabwire` connectivity helper now
+  receives a read-only mount of the worker's `/proc` instead of a bind of `/proc/1/ns`, which
+  SELinux denied, leaving the Pod in `Init`. Device containers never receive the mount.
+  [#402](https://github.com/clabernetes/clabernetes/pull/402), thanks to
+  [@patrostkowski](https://github.com/patrostkowski)
+- Go modules with published advisories (OpenTelemetry, grpc-gateway, go-openapi, klauspost/compress
+  and their transitive dependencies) and the docs-site toolchain (react-router, vite, vitest,
+  source-map-js, zod) were bumped to patched versions.
+  [#403](https://github.com/clabernetes/clabernetes/pull/403)
