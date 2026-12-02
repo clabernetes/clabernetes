@@ -104,6 +104,10 @@ diagnostic. Nothing is silently dropped.
   topology value cannot shadow them; every other `c9s.run/` label rides along as written. The
   spawned workload keeps `app.kubernetes.io/name` set to the Node's object name. Pods carry
   `c9s.run/topologyNode` and `c9s.run/originalNodeName` but no other `c9s.run/` label.
+- **A group Kubernetes cannot carry as a label value gets no `c9s.run/topologyGroup` label.**
+  containerlab accepts any string as a group, for example a comma-separated list of groups. The
+  Node keeps such a group in its spec, so `containerlab inspect` still shows it, and the compile
+  reports a warning instead of failing.
 
 ## Lifecycle
 

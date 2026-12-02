@@ -21,6 +21,7 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	apimachineryruntime "k8s.io/apimachinery/pkg/runtime"
+	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
 )
 
 // RenderAll renders the Node, Link, and NodeProfile objects for the compiled topology through
@@ -581,12 +582,20 @@ func nodeMetadata(
 	labels[labelNode] = nodeName
 
 	// The containerlab group name is organizational metadata; it rides along as a label so
-	// operators can select by it, exactly as they would filter by group in containerlab.
-	if nodeDefinition.Group != "" {
+	// operators can select by it, exactly as they would filter by group in containerlab. A group
+	// Kubernetes cannot carry as a label value stays in the Node spec only; the compile warns
+	// about it.
+	if groupLabelUsable(nodeDefinition.Group) {
 		labels[labelGroup] = nodeDefinition.Group
 	}
 
 	return metadata, nil
+}
+
+// groupLabelUsable reports whether a containerlab group can become the group label value.
+// containerlab accepts any string as a group, for example a comma-separated list of groups.
+func groupLabelUsable(group string) bool {
+	return group != "" && len(k8svalidation.IsValidLabelValue(group)) == 0
 }
 
 // compilerOwnedLabel reports whether the compiler sets the label key itself, so a value coming

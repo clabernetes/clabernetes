@@ -159,7 +159,7 @@ type NodeDefinition struct {
 	Sysctls map[string]string `json:"sysctls,omitempty" yaml:"sysctls,omitempty"`
 	// Group names the containerlab group a node belongs to. Group-scoped configuration from
 	// the topology's groups section participates in the imported inheritance rules, and the
-	// name itself is carried onto the compiled Node as a label.
+	// name itself is carried onto the compiled Node as a label when it is a valid label value.
 	// +optional
 	Group string `json:"group,omitempty" yaml:"group,omitempty"`
 	// Labels are containerlab node labels, and exist only so a Topology definition can carry
