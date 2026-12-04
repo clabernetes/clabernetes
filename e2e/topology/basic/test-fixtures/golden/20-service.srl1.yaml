@@ -106,6 +106,7 @@ spec:
       port: 161
       protocol: UDP
       targetPort: 161
+  publishNotReadyAddresses: true
   selector:
     c9s.run/app: clabernetes
     c9s.run/name: srl1
