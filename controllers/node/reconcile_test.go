@@ -367,6 +367,11 @@ func TestRenderDirectExposeServiceTypes(t *testing.T) {
 					test.headless,
 				)
 			}
+
+			// The node stays reachable while it reports not ready.
+			if !service.Spec.PublishNotReadyAddresses {
+				t.Fatalf("service does not publish a not-ready node: %#v", service.Spec)
+			}
 		})
 	}
 

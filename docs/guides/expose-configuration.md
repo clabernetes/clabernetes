@@ -42,6 +42,11 @@ and targets that same port on the device Pod directly, with no Docker port publi
 between. This is why `ports` entries declare a destination port only. Declared `aliases`
 each add an extra headless Service selecting the node's Pod under the alias name.
 
+An expose Service forwards to its node whether or not the node is ready, so a node answers as
+soon as its device listens. Readiness is reported on the Node and does not gate access: a node
+that is still booting, or whose configuration no longer passes its health check, stays
+reachable at its exposed address.
+
 Nodes that share one Pod through `network-mode: container:<primary>` share one port space. A
 port an image exposes is kept for the first member that brings it, an explicit `ports` entry
 takes precedence over an image-exposed port, and two members declaring the same explicit port

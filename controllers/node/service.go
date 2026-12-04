@@ -162,6 +162,13 @@ func (r *ServiceReconciler) RenderExposeService(
 
 	service.Spec.Type = exposeTypeToServiceType(resolvedProfile.ExposeType)
 
+	// A node answers at its exposed address whenever its device does, as it does at its
+	// management address under containerlab. Readiness is reported on the Node; gating the
+	// Service on it would cut off a booting device, and a device whose configuration no longer
+	// satisfies the kind's health check (a management system that replaces the configuration
+	// may disable the service the check dials).
+	service.Spec.PublishNotReadyAddresses = true
+
 	if resolvedProfile.ExposeType == exposeTypeHeadless {
 		service.Spec.ClusterIP = k8scorev1.ClusterIPNone
 	}
