@@ -68,8 +68,14 @@ status:
       - destinationPort: 9559
         exposePort: 9559
         protocol: TCP
+      - destinationPort: 50052
+        exposePort: 50052
+        protocol: TCP
       - destinationPort: 57400
         exposePort: 57400
+        protocol: TCP
+      - destinationPort: 57410
+        exposePort: 57410
         protocol: TCP
       - destinationPort: 161
         exposePort: 161

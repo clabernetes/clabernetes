@@ -40,8 +40,15 @@ const (
 	// PortP4RT is the p4 runtime port number.
 	PortP4RT = 9559
 
+	// PortGNMINokiaEDADiscovery is the GNMI port number Nokia EDA discovers (onboards) SR Linux
+	// nodes on.
+	PortGNMINokiaEDADiscovery = 50052
+
 	// PortGNMINokia is the Nokia default GNMI port number.
 	PortGNMINokia = 57400
+
+	// PortGNMINokiaEDA is the GNMI port number Nokia EDA manages onboarded SR Linux nodes on.
+	PortGNMINokiaEDA = 57410
 
 	// HealthProbePort is the port number for kubernetes health endpoints to run on.
 	HealthProbePort = 8080

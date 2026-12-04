@@ -33,7 +33,9 @@ func defaultManagementPorts() []managementPortDefinition {
 		{clabernetesconstants.PortGNMI, clabernetesconstants.TCP, gnmiAppProtocol},
 		{clabernetesconstants.PortGRIBI, clabernetesconstants.TCP, "c9s.run/gribi"},
 		{clabernetesconstants.PortP4RT, clabernetesconstants.TCP, "c9s.run/p4runtime"},
+		{clabernetesconstants.PortGNMINokiaEDADiscovery, clabernetesconstants.TCP, gnmiAppProtocol},
 		{clabernetesconstants.PortGNMINokia, clabernetesconstants.TCP, gnmiAppProtocol},
+		{clabernetesconstants.PortGNMINokiaEDA, clabernetesconstants.TCP, gnmiAppProtocol},
 		{clabernetesconstants.PortSNMP, clabernetesconstants.UDP, "snmp"},
 	}
 }

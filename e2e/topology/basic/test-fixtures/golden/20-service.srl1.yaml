@@ -87,10 +87,20 @@ spec:
       protocol: TCP
       targetPort: 9559
     - appProtocol: c9s.run/gnmi
+      name: port-50052-tcp
+      port: 50052
+      protocol: TCP
+      targetPort: 50052
+    - appProtocol: c9s.run/gnmi
       name: port-57400-tcp
       port: 57400
       protocol: TCP
       targetPort: 57400
+    - appProtocol: c9s.run/gnmi
+      name: port-57410-tcp
+      port: 57410
+      protocol: TCP
+      targetPort: 57410
     - appProtocol: snmp
       name: port-161-udp
       port: 161
