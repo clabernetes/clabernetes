@@ -13,5 +13,6 @@ pages:
   - resource-management
   - scaling-performance
   - nokia-srsim
+  - nokia-eda
   - juniper-vjunos-router
   - frr

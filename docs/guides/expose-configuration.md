@@ -191,7 +191,9 @@ two-sided entries to their destination port.
 | 9339 | TCP | gNMI/gNOI | `c9s.run/gnmi` |
 | 9340 | TCP | gRIBI | `c9s.run/gribi` |
 | 9559 | TCP | P4RT | `c9s.run/p4runtime` |
+| 50052 | TCP | gNMI (Nokia EDA discovery) | `c9s.run/gnmi` |
 | 57400 | TCP | gNMI (Nokia default) | `c9s.run/gnmi` |
+| 57410 | TCP | gNMI (Nokia EDA management) | `c9s.run/gnmi` |
 
 ## Application-protocol hints
 

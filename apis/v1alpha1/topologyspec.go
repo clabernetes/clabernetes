@@ -118,7 +118,9 @@ type Expose struct {
 	// 9339  - tcp - gnmi/gnoi
 	// 9340  - tcp - gribi
 	// 9559  - tcp - p4rt
+	// 50052 - tcp - gnmi (nokia eda discovery)
 	// 57400 - tcp - gnmi (nokia srl/sros default)
+	// 57410 - tcp - gnmi (nokia eda management)
 	//
 	// +optional
 	DisableAutoExpose bool `json:"disableAutoExpose"`

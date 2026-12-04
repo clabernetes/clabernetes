@@ -101,7 +101,9 @@ When `disableAutoExpose: false` (default), these ports are automatically exposed
 | 9339 | TCP | gNMI/gNOI |
 | 9340 | TCP | gRIBI |
 | 9559 | TCP | P4RT |
+| 50052 | TCP | gNMI (Nokia EDA discovery) |
 | 57400 | TCP | gNMI (Nokia) |
+| 57410 | TCP | gNMI (Nokia EDA management) |
 
 ## Expose Type Options
 

@@ -621,7 +621,9 @@ func TestDefaultManagementPortsCarryExactApplicationProtocols(t *testing.T) {
 		{DestinationPort: 9339, Protocol: "TCP", AppProtocol: "c9s.run/gnmi"},
 		{DestinationPort: 9340, Protocol: "TCP", AppProtocol: "c9s.run/gribi"},
 		{DestinationPort: 9559, Protocol: "TCP", AppProtocol: "c9s.run/p4runtime"},
+		{DestinationPort: 50052, Protocol: "TCP", AppProtocol: "c9s.run/gnmi"},
 		{DestinationPort: 57400, Protocol: "TCP", AppProtocol: "c9s.run/gnmi"},
+		{DestinationPort: 57410, Protocol: "TCP", AppProtocol: "c9s.run/gnmi"},
 		{DestinationPort: 161, Protocol: "UDP", AppProtocol: "snmp"},
 	}
 	if got := defaultManagementPorts(); !reflect.DeepEqual(got, want) {
