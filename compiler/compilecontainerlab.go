@@ -927,7 +927,7 @@ func warnUnusableNodeGroup(
 		return
 	}
 
-	problems := k8svalidation.IsValidLabelValue(flattened.Group)
+	problems := groupLabelProblems(flattened.Group)
 	if len(problems) == 0 {
 		return
 	}

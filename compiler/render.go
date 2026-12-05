@@ -593,9 +593,15 @@ func nodeMetadata(
 }
 
 // groupLabelUsable reports whether a containerlab group can become the group label value.
-// containerlab accepts any string as a group, for example a comma-separated list of groups.
 func groupLabelUsable(group string) bool {
-	return group != "" && len(k8svalidation.IsValidLabelValue(group)) == 0
+	return group != "" && len(groupLabelProblems(group)) == 0
+}
+
+// groupLabelProblems lists why a containerlab group cannot become the group label value. The
+// compile warns with the same check, so the warning and the missing label cannot disagree.
+// containerlab accepts any string as a group, for example a comma-separated list of groups.
+func groupLabelProblems(group string) []string {
+	return k8svalidation.IsValidLabelValue(group)
 }
 
 // compilerOwnedLabel reports whether the compiler sets the label key itself, so a value coming
