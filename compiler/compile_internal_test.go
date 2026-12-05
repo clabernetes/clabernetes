@@ -824,10 +824,11 @@ func TestRenderPrimitivesCarryContractMetadata(t *testing.T) {
 
 func TestRenderKeepsUnusableGroupOffNodeLabels(t *testing.T) {
 	cases := []struct {
-		name       string
-		definition string
-		wantGroup  string
-		wantPath   string
+		name             string
+		definition       string
+		wantGroup        string
+		wantPath         string
+		wantLabelDropped bool
 	}{
 		{
 			name: "node group",
@@ -852,8 +853,9 @@ topology:
       group: "spine,leaf"
       labels: { c9s.run/topologyGroup: spine }
 `,
-			wantGroup: "spine,leaf",
-			wantPath:  "topology.nodes.r1.group (line",
+			wantGroup:        "spine,leaf",
+			wantPath:         "topology.nodes.r1.group (line",
+			wantLabelDropped: true,
 		},
 		{
 			name: "group longer than a label value",
@@ -907,13 +909,19 @@ topology:
 
 			matched := false
 			for _, warning := range logger.warnings {
-				if strings.Contains(warning, tc.wantPath) {
+				if strings.Contains(warning, tc.wantPath) &&
+					strings.Contains(warning, "dropped as well") == tc.wantLabelDropped {
 					matched = true
 				}
 			}
 
 			if !matched {
-				t.Errorf("warnings %v do not point at %s", logger.warnings, tc.wantPath)
+				t.Errorf(
+					"warnings %v do not point at %s with the label dropped %t",
+					logger.warnings,
+					tc.wantPath,
+					tc.wantLabelDropped,
+				)
 			}
 
 			nodes, _, _, err := RenderTopology(input, compiled)

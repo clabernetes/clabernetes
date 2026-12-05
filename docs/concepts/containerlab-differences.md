@@ -107,7 +107,8 @@ diagnostic. Nothing is silently dropped.
 - **A group Kubernetes cannot carry as a label value gets no `c9s.run/topologyGroup` label.**
   containerlab accepts any string as a group, for example a comma-separated list of groups. The
   Node keeps such a group in its spec, so `containerlab inspect` still shows it, and the compile
-  reports a warning instead of failing.
+  reports a warning instead of failing. A `c9s.run/topologyGroup` value in the node's `labels` is
+  dropped as well, and the warning says so.
 
 ## Lifecycle
 

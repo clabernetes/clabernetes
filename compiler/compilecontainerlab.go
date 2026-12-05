@@ -934,17 +934,25 @@ func warnUnusableNodeGroup(
 
 	from := groupSourceBlock(topology, nodeName, flattened.Group)
 
+	message := fmt.Sprintf(
+		"node %q group %q cannot become the %s label and is kept in the Node spec only: %s",
+		nodeName,
+		flattened.Group,
+		labelGroup,
+		strings.Join(problems, "; "),
+	)
+
+	// The renderer owns the group label of a Node that carries a group, so a value the topology
+	// writes into its labels is dropped too.
+	if _, present := flattened.Labels[labelGroup]; present {
+		message += fmt.Sprintf("; the %s value in its labels is dropped as well", labelGroup)
+	}
+
 	diagnostics.add(Diagnostic{
-		Code: "unusable-node-group",
-		Path: "topology." + from + ".group",
-		Line: fieldLines[from]["group"],
-		Message: fmt.Sprintf(
-			"node %q group %q cannot become the %s label and is kept in the Node spec only: %s",
-			nodeName,
-			flattened.Group,
-			labelGroup,
-			strings.Join(problems, "; "),
-		),
+		Code:    "unusable-node-group",
+		Path:    "topology." + from + ".group",
+		Line:    fieldLines[from]["group"],
+		Message: message,
 		Warning: true,
 	})
 }
