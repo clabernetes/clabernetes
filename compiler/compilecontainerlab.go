@@ -673,6 +673,7 @@ func flattenNodeDefinition(
 	}
 
 	flattenNodeContracts(topology, layers, nodeName, flattened)
+	warnUnusableNodeGroup(topology, nodeName, flattened, fieldLines, diagnostics)
 
 	err = collectKindSpecificConfig(
 		topology,
@@ -905,6 +906,73 @@ func mgmtNetSourceBlock(topology *clabtypes.Topology, nodeName, mgmtNet string) 
 
 	for _, block := range blocks {
 		if block.def != nil && block.def.MgmtNet == mgmtNet {
+			return block.from
+		}
+	}
+
+	return "nodes." + nodeName
+}
+
+// warnUnusableNodeGroup records a node group that cannot become the group label of the emitted
+// Node. The group is organizational metadata, so the Node keeps it in its spec and only goes
+// without the label.
+func warnUnusableNodeGroup(
+	topology *clabtypes.Topology,
+	nodeName string,
+	flattened *clabtypes.NodeDefinition,
+	fieldLines map[string]map[string]int,
+	diagnostics *compileDiagnostics,
+) {
+	if flattened.Group == "" {
+		return
+	}
+
+	problems := groupLabelProblems(flattened.Group)
+	if len(problems) == 0 {
+		return
+	}
+
+	from := groupSourceBlock(topology, nodeName, flattened.Group)
+
+	message := fmt.Sprintf(
+		"node %q group %q cannot become the %s label and is kept in the Node spec only: %s",
+		nodeName,
+		flattened.Group,
+		labelGroup,
+		strings.Join(problems, "; "),
+	)
+
+	// The renderer owns the group label of a Node that carries a group, so a value the topology
+	// writes into its labels is dropped too.
+	if _, present := flattened.Labels[labelGroup]; present {
+		message += fmt.Sprintf("; the %s value in its labels is dropped as well", labelGroup)
+	}
+
+	diagnostics.add(Diagnostic{
+		Code:    "unusable-node-group",
+		Path:    "topology." + from + ".group",
+		Line:    fieldLines[from]["group"],
+		Message: message,
+		Warning: true,
+	})
+}
+
+// groupSourceBlock returns the topology block that supplied the node's resolved group, walking
+// the node > kind > defaults precedence containerlab uses for the group itself.
+func groupSourceBlock(topology *clabtypes.Topology, nodeName, group string) string {
+	kind := topology.GetNodeKind(nodeName)
+
+	blocks := []struct {
+		from string
+		def  *clabtypes.NodeDefinition
+	}{
+		{"nodes." + nodeName, topology.Nodes[nodeName]},
+		{"kinds." + kind, topology.GetKind(kind)},
+		{defaultsBlock, topology.GetDefaults()},
+	}
+
+	for _, block := range blocks {
+		if block.def != nil && block.def.Group == group {
 			return block.from
 		}
 	}
