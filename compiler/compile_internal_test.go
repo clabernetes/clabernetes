@@ -822,6 +822,129 @@ func TestRenderPrimitivesCarryContractMetadata(t *testing.T) {
 	}
 }
 
+func TestRenderKeepsUnusableGroupOffNodeLabels(t *testing.T) {
+	cases := []struct {
+		name             string
+		definition       string
+		wantGroup        string
+		wantPath         string
+		wantLabelDropped bool
+	}{
+		{
+			name: "node group",
+			definition: `
+name: lab
+topology:
+  nodes:
+    r1: { kind: linux, image: img, group: "spine,leaf" }
+`,
+			wantGroup: "spine,leaf",
+			wantPath:  "topology.nodes.r1.group (line",
+		},
+		{
+			name: "group label in the node labels",
+			definition: `
+name: lab
+topology:
+  nodes:
+    r1:
+      kind: linux
+      image: img
+      group: "spine,leaf"
+      labels: { c9s.run/topologyGroup: spine }
+`,
+			wantGroup:        "spine,leaf",
+			wantPath:         "topology.nodes.r1.group (line",
+			wantLabelDropped: true,
+		},
+		{
+			name: "group longer than a label value",
+			definition: `
+name: lab
+topology:
+  nodes:
+    r1: { kind: linux, image: img, group: ` + strings.Repeat("g", 64) + ` }
+`,
+			wantGroup: strings.Repeat("g", 64),
+			wantPath:  "topology.nodes.r1.group (line",
+		},
+		{
+			name: "inherited from kind",
+			definition: `
+name: lab
+topology:
+  kinds:
+    linux:
+      group: "spine,leaf"
+  nodes:
+    r1: { kind: linux, image: img }
+`,
+			wantGroup: "spine,leaf",
+			wantPath:  "topology.kinds.linux.group (line",
+		},
+		{
+			name: "inherited from defaults",
+			definition: `
+name: lab
+topology:
+  defaults:
+    group: "spine,leaf"
+  nodes:
+    r1: { kind: linux, image: img }
+`,
+			wantGroup: "spine,leaf",
+			wantPath:  "topology.defaults.group (line",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logger := &testLogger{}
+			input := &Input{Name: "lab", Namespace: "ns", Definition: tc.definition}
+
+			compiled, err := Compile(logger, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			matched := false
+			for _, warning := range logger.warnings {
+				if strings.Contains(warning, tc.wantPath) &&
+					strings.Contains(warning, "dropped as well") == tc.wantLabelDropped {
+					matched = true
+				}
+			}
+
+			if !matched {
+				t.Errorf(
+					"warnings %v do not point at %s with the label dropped %t",
+					logger.warnings,
+					tc.wantPath,
+					tc.wantLabelDropped,
+				)
+			}
+
+			nodes, _, _, err := RenderTopology(input, compiled)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			labels := mappingOf(
+				t,
+				mappingOf(t, nodes[0].Object["metadata"], "metadata")["labels"],
+				"labels",
+			)
+			if _, present := labels["c9s.run/topologyGroup"]; present {
+				t.Fatalf("node labels = %#v, want no group label", labels)
+			}
+
+			if spec := specOf(t, nodes[0]); spec["group"] != tc.wantGroup {
+				t.Fatalf("node spec group = %#v, want %s", spec["group"], tc.wantGroup)
+			}
+		})
+	}
+}
+
 func TestRenderManifestsSurviveKubernetesDeepCopy(t *testing.T) {
 	compiled, nodes, links, profiles := compileForTest(t, `
 name: lab
