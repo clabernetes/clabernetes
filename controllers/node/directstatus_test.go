@@ -143,6 +143,8 @@ func TestReportDirectPreflightFailureStampsDeploymentApplyErrors(t *testing.T) {
 	}
 }
 
+var errNodePortRangeFull = errors.New("failed to allocate a nodePort: range is full")
+
 func TestReportDirectPreflightFailureStampsServiceApplyErrors(t *testing.T) {
 	t.Parallel()
 
@@ -154,7 +156,7 @@ func TestReportDirectPreflightFailureStampsServiceApplyErrors(t *testing.T) {
 		{
 			name: "cluster has no NodePort left for the expose service",
 			cause: apimachineryerrors.NewInternalError(
-				errors.New("failed to allocate a nodePort: range is full"),
+				errNodePortRangeFull,
 			),
 			wantReason: "ServiceApplyFailed",
 		},
