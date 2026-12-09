@@ -436,6 +436,13 @@ func openFabricWireCapture(legIndex int) (int, error) {
 		return -1, fmt.Errorf("enabling fabric wire capture VLAN auxdata: %w", err)
 	}
 
+	// A device hands a whole TCP window to its leg at once, which overflows the default
+	// receive buffer before the capture loop drains it and loses frames on an idle wire.
+	// Force past net.core.rmem_max when CAP_NET_ADMIN permits it.
+	if unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, fabricWireSocketBuffer) != nil {
+		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, fabricWireSocketBuffer)
+	}
+
 	return fd, nil
 }
 

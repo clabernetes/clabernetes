@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 	"unsafe"
@@ -739,4 +740,30 @@ func testWireHeartbeatTimeout(t *testing.T, h *wireTestHarness) {
 			return !wireTestLinkOperUp(t, "devB")
 		},
 	)
+}
+
+func TestFabricWireCaptureReceiveBufferHoldsBursts(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("opening a packet socket and forcing its buffer needs root")
+	}
+
+	loopback, err := netlink.LinkByName("lo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fd, err := openFabricWireCapture(loopback.Attrs().Index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+
+	size, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if size < fabricWireSocketBuffer {
+		t.Fatalf("capture receive buffer is %d bytes, want at least %d", size, fabricWireSocketBuffer)
+	}
 }
