@@ -3,6 +3,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -137,6 +138,89 @@ func TestReportDirectPreflightFailureStampsDeploymentApplyErrors(t *testing.T) {
 					stored.Status.Readiness,
 					clabernetesconstants.NodeStatusNotReady,
 				)
+			}
+		})
+	}
+}
+
+var errNodePortRangeFull = errors.New("failed to allocate a nodePort: range is full")
+
+func TestReportDirectPreflightFailureStampsServiceApplyErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		cause      error
+		wantReason string
+	}{
+		{
+			name: "cluster has no NodePort left for the expose service",
+			cause: apimachineryerrors.NewInternalError(
+				errNodePortRangeFull,
+			),
+			wantReason: "ServiceApplyFailed",
+		},
+		{
+			name: "api server rejects the rendered service",
+			cause: apimachineryerrors.NewInvalid(
+				apimachineryschema.GroupKind{Kind: "Service"},
+				"leaf1",
+				apimachineryfield.ErrorList{apimachineryfield.Invalid(
+					apimachineryfield.NewPath("spec", "ports").Index(1).Child("port"),
+					22,
+					"must be unique",
+				)},
+			),
+			wantReason: "ServiceInvalid",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			scheme := nodeReconcileTestScheme(t)
+			node := nodeReconcileTestNode()
+			// An earlier reconcile left a condition that no longer describes the Node; the
+			// Service failure must replace it rather than leave it standing.
+			apimachinerymeta.SetStatusCondition(&node.Status.Conditions, metav1.Condition{
+				Type:    clabernetesapisv1alpha1.NodeConditionPlanApplied,
+				Status:  metav1.ConditionFalse,
+				Reason:  "PlanMissingInput",
+				Message: "terminating Link has no accepted UID-bound endpoint inventory",
+			})
+			client := ctrlruntimefake.NewClientBuilder().WithScheme(scheme).
+				WithStatusSubresource(&clabernetesapisv1alpha1.Node{}).WithObjects(node).Build()
+			reconciler := &Reconciler{Client: client, apiReader: client}
+
+			serviceErr := newServiceApplyError("reconciling expose Service", node, test.cause)
+			if !errors.Is(serviceErr, test.cause) {
+				t.Fatalf("serviceApplyError does not unwrap to its cause %v", test.cause)
+			}
+
+			err := reconciler.reportDirectPreflightFailure(context.Background(), node, serviceErr)
+			if err != nil {
+				t.Fatalf("reportDirectPreflightFailure() error = %v", err)
+			}
+
+			stored := &clabernetesapisv1alpha1.Node{}
+			if err = client.Get(
+				context.Background(),
+				ctrlruntimeclient.ObjectKeyFromObject(node),
+				stored,
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			condition := apimachinerymeta.FindStatusCondition(
+				stored.Status.Conditions,
+				clabernetesapisv1alpha1.NodeConditionPlanApplied,
+			)
+			if condition == nil || condition.Status != metav1.ConditionFalse ||
+				condition.Reason != test.wantReason ||
+				!strings.Contains(condition.Message, "reconciling expose Service of Node") ||
+				!strings.Contains(condition.Message, test.cause.Error()) {
+				t.Fatalf("PlanApplied condition = %#v, want reason %q", condition, test.wantReason)
 			}
 		})
 	}

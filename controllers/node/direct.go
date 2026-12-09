@@ -587,14 +587,14 @@ func (r *Reconciler) reconcileDirect(
 			member,
 			node.GetName(),
 		); serviceErr != nil {
-			return serviceErr
+			return newServiceApplyError("reconciling fabric Service", member, serviceErr)
 		}
 		if serviceErr := r.reconcileDirectAliasServices(
 			ctx,
 			member,
 			node.GetName(),
 		); serviceErr != nil {
-			return serviceErr
+			return newServiceApplyError("reconciling alias Services", member, serviceErr)
 		}
 		renderedService := r.ServiceReconciler.RenderDirectExposeService(
 			member,
@@ -609,7 +609,7 @@ func (r *Reconciler) reconcileDirect(
 			renderedService,
 		)
 		if serviceErr != nil {
-			return serviceErr
+			return newServiceApplyError("reconciling expose Service", member, serviceErr)
 		}
 		if directExposedPorts[memberName] != nil {
 			directExposedPorts[memberName].LoadBalancerAddress = loadBalancerAddress
@@ -1754,6 +1754,34 @@ func (e *deploymentApplyError) Error() string {
 }
 
 func (e *deploymentApplyError) Unwrap() error {
+	return e.cause
+}
+
+// serviceApplyError marks a failure to create or update one of a Node's Services (fabric, alias,
+// or expose), so the reconciler can surface it on the Node status instead of only in the manager
+// log. Without it the Node keeps whatever condition an earlier reconcile left, e.g. a stale
+// PlanMissingInput, while its workload already runs -- for example when the cluster has no
+// NodePort left for a LoadBalancer expose Service.
+type serviceApplyError struct {
+	operation string
+	cause     error
+}
+
+func newServiceApplyError(
+	operation string,
+	node *clabernetesapisv1alpha1.Node,
+	cause error,
+) *serviceApplyError {
+	return &serviceApplyError{
+		operation: fmt.Sprintf("%s of Node %q", operation, node.GetName()), cause: cause,
+	}
+}
+
+func (e *serviceApplyError) Error() string {
+	return e.operation + ": " + e.cause.Error()
+}
+
+func (e *serviceApplyError) Unwrap() error {
 	return e.cause
 }
 
