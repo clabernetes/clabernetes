@@ -12,10 +12,10 @@ jobs:
       github.event.comment.user.type == 'User' &&
       contains(fromJSON('["hellt","flosch62","kaelemc"]'), github.event.comment.user.login) &&
       (contains(github.event.comment.body, '@tofarev') || contains(github.event.comment.body, '/tofarev'))
-    uses: hellt/tofarev/.github/workflows/review.yml@1305a83c79f37ae10046344b31a00ff3e53443e4
+    uses: hellt/tofarev/.github/workflows/review.yml@f89c3b77f32f22619bd10170d9fe49e671a588bb
     with:
       bot_repository: hellt/tofarev
-      bot_ref: 1305a83c79f37ae10046344b31a00ff3e53443e4
+      bot_ref: f89c3b77f32f22619bd10170d9fe49e671a588bb
       trusted_config: '{"repository":"clabernetes/clabernetes","repositoryId":685188215,"allowedUsers":["hellt","flosch62","kaelemc"],"shareSessions":true,"botUserId":${{ vars.TOFAREV_BOT_USER_ID }}}'
     secrets:
       TOFAREV_API_KEY: ${{ secrets.TOFAREV_API_KEY }}
