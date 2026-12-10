@@ -1336,12 +1336,18 @@ spec:
                       - Headless: a headless service (clusterIP: None) is created. This is useful when you don't
                               need load-balancing or a single service IP but want to directly connect to pods via
                               DNS records that return pod IPs.
+                      - NodePort: a nodeport service is created. Each port is published on every cluster node at a
+                              port the API server allocates from its configured node port range (30000-32767 by
+                              default), never at the port the device listens on. No load balancer controller is
+                              involved, so it cannot claim a host port such as 22 (k3s's built-in ServiceLB binds
+                              every LoadBalancer service port on the host).
                       - LoadBalancer: (default) creates a load balancer service so you can access your pods from
                               outside the cluster.
                     enum:
                     - None
                     - ClusterIP
                     - Headless
+                    - NodePort
                     - LoadBalancer
                     type: string
                   useNodeMgmtIpv4Address:

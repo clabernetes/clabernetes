@@ -10,8 +10,8 @@ Nodes while keeping internal fabric and alias discovery separate from user-facin
 ### Requirement: Expose type is the single Service exposure mode
 
 The system SHALL use `exposeType` as the only API field controlling the kind or absence of a
-Node's expose Service. The accepted values SHALL be `LoadBalancer`, `ClusterIP`, `Headless`, and
-`None`; the Topology and NodeProfile schemas MUST reject the removed `disableExpose` field.
+Node's expose Service. The accepted values SHALL be `LoadBalancer`, `ClusterIP`, `Headless`, `NodePort`,
+and `None`; the Topology and NodeProfile schemas MUST reject the removed `disableExpose` field.
 
 #### Scenario: Disable exposure
 
@@ -26,8 +26,9 @@ Node's expose Service. The accepted values SHALL be `LoadBalancer`, `ClusterIP`,
 ### Requirement: Exposure modes render their declared Kubernetes Service form
 
 The system SHALL render `LoadBalancer` as a Kubernetes `LoadBalancer` Service, `ClusterIP` as an
-ordinary Kubernetes `ClusterIP` Service, and `Headless` as a Kubernetes `ClusterIP` Service whose
-`clusterIP` is `None`. When no explicit NodeProfile exposure mode is available, the system SHALL
+ordinary Kubernetes `ClusterIP` Service, `Headless` as a Kubernetes `ClusterIP` Service whose
+`clusterIP` is `None`, and `NodePort` as a Kubernetes `NodePort` Service whose ports never pin a
+`nodePort`, so the API server allocates each from its configured node port range. When no explicit NodeProfile exposure mode is available, the system SHALL
 use the built-in `LoadBalancer` default; global Config SHALL NOT be presented as an exposure-mode
 configuration source.
 
@@ -50,6 +51,12 @@ configuration source.
 
 - **WHEN** the effective NodeProfile sets `exposeType: LoadBalancer` and the Node has exposed ports
 - **THEN** the Node's expose Service has Kubernetes type `LoadBalancer`
+
+#### Scenario: Render a NodePort expose Service
+
+- **WHEN** the effective NodeProfile sets `exposeType: NodePort` and the Node has exposed ports
+- **THEN** the Node's expose Service has Kubernetes type `NodePort`, requests no particular
+  `nodePort` for any port, and asks no load balancer controller for anything
 
 ### Requirement: Service roles remain independent
 

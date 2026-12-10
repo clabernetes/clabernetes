@@ -9,7 +9,7 @@ This guide explains how to configure Clabernetes service exposure for your netwo
 
 By default, Clabernetes creates a LoadBalancer expose Service for each node and automatically
 selects common network management ports. `exposeType` changes that Service to `ClusterIP` or
-`Headless`, or suppresses it with `None`.
+`Headless` or `NodePort`, or suppresses it with `None`.
 
 Exposure policy applies only to the Service named after the node. It does not disable the
 headless `<node>-wire` Service used for fabric connectivity or headless Services created for
@@ -74,9 +74,64 @@ copied to Kubernetes labels. Invalid entries fail compilation. Local containerla
 as an inert container label and does not publish either port on the host.
 
 This label only declares which ports the c9s Service carries. The effective NodeProfile still
-controls whether that Service is a `ClusterIP`, `LoadBalancer`, `Headless`, or disabled.
+controls whether that Service is a `ClusterIP`, `LoadBalancer`, `Headless`, `NodePort`, or disabled.
 
 ## Exposure Options
+
+### Publish on node ports (`exposeType: NodePort`)
+
+```yaml
+apiVersion: c9s.run/v1alpha1
+kind: NodeProfile
+metadata:
+  name: node-ports
+spec:
+  expose:
+    exposeType: NodePort
+    disableAutoExpose: true
+```
+
+**Effects:**
+
+- The expose Service is a Kubernetes `NodePort` Service: every exposed port is reachable on every
+  cluster node at a port the **API server allocates** from its node port range (`30000-32767` by
+  default, or whatever `--service-node-port-range` is set to). c9s never asks for a particular
+  port, so a Service can only ever land inside that range. The port a client connects to is
+  therefore not the port the device listens on.
+- No load balancer controller is involved and no load balancer address is reported.
+- Each allocation is kept across reconciles, so a node keeps its ports while it exists.
+
+**Why not `LoadBalancer`:** a cluster that serves `LoadBalancer` Services with a host-level
+implementation, such as k3s's built-in ServiceLB, binds **every Service port on the cluster
+hosts** (`hostPort`). A node exposing `22` then takes over port 22 of the hosts, and SSH to the
+cluster nodes lands on the device. `NodePort` avoids that.
+
+### The node port range is shared by the whole cluster
+
+Whatever the Service type, every exposed port of every node takes one node port (a `LoadBalancer`
+Service allocates them too), and the range holds 2768 by default. By default c9s exposes every
+port a device image declares, on top of the management list below. Images that declare many ports
+use up the range quickly: the vrnetlab-style VM images of Arrcus and Juniper declare 100 ports
+(`10000-10099`) in addition to the management set, so each such node takes about 116 node ports.
+A 38-node topology of them needs over 4000, more than the whole range, and sooner on a cluster
+that already runs other labs. Creating the Service for the nodes past the limit then fails with
+`range is full`, and those nodes never come up (they report `PlanApplied=False` with reason
+`ServiceApplyFailed`).
+
+To keep a large topology inside the range, list only the ports you need and turn automatic
+exposure off. That drops both the image-declared ports and the default list, so include SSH if you
+need it:
+
+```yaml
+spec:
+  expose:
+    disableAutoExpose: true
+  # on each Node (or `ports` in a containerlab definition):
+  ports:
+    - 22/tcp
+    - 830/tcp
+    - 9339/tcp
+```
 
 ### Disable Expose Services (`exposeType: None`)
 
