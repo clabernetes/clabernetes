@@ -336,6 +336,7 @@ func TestRenderDirectExposeServiceTypes(t *testing.T) {
 			serviceType: k8scorev1.ServiceTypeClusterIP,
 			headless:    true,
 		},
+		{name: "node port", exposeType: "NodePort", serviceType: k8scorev1.ServiceTypeNodePort},
 		{name: "none", exposeType: "None", nilService: true},
 	}
 
@@ -371,6 +372,14 @@ func TestRenderDirectExposeServiceTypes(t *testing.T) {
 			// The node stays reachable while it reports not ready.
 			if !service.Spec.PublishNotReadyAddresses {
 				t.Fatalf("service does not publish a not-ready node: %#v", service.Spec)
+			}
+
+			// No port number is ever requested for the node: the API server allocates a NodePort
+			// from its own configured range, so a Service can only land inside it.
+			for _, port := range service.Spec.Ports {
+				if port.NodePort != 0 {
+					t.Fatalf("service pins node port %d: %#v", port.NodePort, port)
+				}
 			}
 		})
 	}

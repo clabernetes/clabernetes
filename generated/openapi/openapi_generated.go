@@ -1110,7 +1110,7 @@ func schema_clabernetes_clabernetes_apis_v1alpha1_Expose(
 					},
 					"exposeType": {
 						SchemaProps: spec.SchemaProps{
-							Description: "ExposeType configures the service type(s) related to exposing the topology. This is an enum that has the following valid values: - None: no expose services are created for topology nodes. Internal fabric and alias services\n        are unaffected.\n- ClusterIP: a clusterip service is created so you can hit that service name for the pods. - Headless: a headless service (clusterIP: None) is created. This is useful when you don't\n        need load-balancing or a single service IP but want to directly connect to pods via\n        DNS records that return pod IPs.\n- LoadBalancer: (default) creates a load balancer service so you can access your pods from\n        outside the cluster.",
+							Description: "ExposeType configures the service type(s) related to exposing the topology. This is an enum that has the following valid values: - None: no expose services are created for topology nodes. Internal fabric and alias services\n        are unaffected.\n- ClusterIP: a clusterip service is created so you can hit that service name for the pods. - Headless: a headless service (clusterIP: None) is created. This is useful when you don't\n        need load-balancing or a single service IP but want to directly connect to pods via\n        DNS records that return pod IPs.\n- NodePort: a nodeport service is created. Each port is published on every cluster node at a\n        port the API server allocates from its configured node port range (30000-32767 by\n        default), never at the port the device listens on. No load balancer controller is\n        involved, so it cannot claim a host port such as 22 (k3s's built-in ServiceLB binds\n        every LoadBalancer service port on the host).\n- LoadBalancer: (default) creates a load balancer service so you can access your pods from\n        outside the cluster.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
@@ -2726,7 +2726,7 @@ func schema_clabernetes_clabernetes_apis_v1alpha1_NodeProfileExpose(
 					},
 					"exposeType": {
 						SchemaProps: spec.SchemaProps{
-							Description: "ExposeType configures the Service type used for exposing Nodes.",
+							Description: "ExposeType configures the Service type used for exposing Nodes. NodePort publishes each port on the cluster nodes at a port the API server allocates from its node port range, with no load balancer involved.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
