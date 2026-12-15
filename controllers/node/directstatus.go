@@ -285,6 +285,18 @@ func directPreflightDiagnostic(err error) (reason, message string, report bool) 
 		return "DeploymentApplyFailed", applyErr.Error(), true
 	}
 
+	if serviceErr, ok := errors.AsType[*serviceApplyError](err); ok {
+		// Like a Deployment, a Service the API server rejects as invalid is terminal until the
+		// spec changes. Anything else (an exhausted NodePort range, a timeout, a conflict) is
+		// retried and may clear on its own, but must still be visible while it persists.
+		if apimachineryerrors.IsInvalid(serviceErr.cause) ||
+			apimachineryerrors.IsBadRequest(serviceErr.cause) {
+			return "ServiceInvalid", serviceErr.Error(), true
+		}
+
+		return "ServiceApplyFailed", serviceErr.Error(), true
+	}
+
 	return "", "", false
 }
 
