@@ -54,7 +54,7 @@ func TestExposeSchemasUseOnlyExposeType(t *testing.T) {
 			}
 			slices.Sort(values)
 
-			expected := []string{"ClusterIP", "Headless", "LoadBalancer", "None"}
+			expected := []string{"ClusterIP", "Headless", "LoadBalancer", "NodePort", "None"}
 			if !slices.Equal(values, expected) {
 				t.Fatalf("exposeType enum = %v, want %v", values, expected)
 			}

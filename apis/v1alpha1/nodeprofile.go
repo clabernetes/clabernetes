@@ -53,8 +53,10 @@ type NodeProfileExpose struct {
 	// DisableAutoExpose disables automatic exposure of the default port list.
 	// +optional
 	DisableAutoExpose *bool `json:"disableAutoExpose,omitempty"`
-	// ExposeType configures the Service type used for exposing Nodes.
-	// +kubebuilder:validation:Enum=None;ClusterIP;Headless;LoadBalancer
+	// ExposeType configures the Service type used for exposing Nodes. NodePort publishes each port
+	// on the cluster nodes at a port the API server allocates from its node port range, with no
+	// load balancer involved.
+	// +kubebuilder:validation:Enum=None;ClusterIP;Headless;NodePort;LoadBalancer
 	// +optional
 	ExposeType string `json:"exposeType,omitempty"`
 	// UseNodeMgmtIpv4Address assigns a Node's management IPv4 address, pinned or allocated, as

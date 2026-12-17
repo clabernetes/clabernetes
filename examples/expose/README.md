@@ -112,6 +112,7 @@ When `disableAutoExpose: false` (default), these ports are automatically exposed
 | `LoadBalancer` | External access via cloud LB (default) |
 | `ClusterIP` | Internal cluster access only |
 | `Headless` | Direct Pod addresses through Service DNS |
+| `NodePort` | Each port on every cluster node, at a port from the API server's node port range |
 | `None` | No per-node expose Service |
 
 ## Related

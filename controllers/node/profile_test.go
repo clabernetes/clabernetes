@@ -162,6 +162,7 @@ func TestResolveProfileExposeTypes(t *testing.T) {
 		{name: "load balancer", expected: "LoadBalancer"},
 		{name: "cluster ip", expected: "ClusterIP"},
 		{name: "headless", expected: "Headless"},
+		{name: "node port", expected: "NodePort"},
 		{name: "none", expected: "None"},
 	}
 

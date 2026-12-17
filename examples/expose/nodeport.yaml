@@ -1,0 +1,34 @@
+# Topology with NodePort services
+# Each exposed port is published on every cluster node at a port the API server allocates from its
+# node port range (30000-32767 unless the API server is configured otherwise), never at the port
+# the device listens on. No load balancer controller is involved, so nothing can claim a host port
+# such as 22 (k3s's built-in ServiceLB binds every LoadBalancer service port on the host).
+# The node port range is shared by the whole cluster: list only the ports you need, see
+# docs/guides/expose-configuration.md.
+apiVersion: c9s.run/v1alpha1
+kind: Topology
+metadata:
+  name: nodeport
+spec:
+  expose:
+    exposeType: NodePort
+    disableAutoExpose: true
+  definition:
+    containerlab: |
+      name: nodeport
+      topology:
+        nodes:
+          srl1:
+            kind: nokia_srlinux
+            image: ghcr.io/nokia/srlinux:latest
+            ports:
+              - 22/tcp
+              - 57400/tcp
+          srl2:
+            kind: nokia_srlinux
+            image: ghcr.io/nokia/srlinux:latest
+            ports:
+              - 22/tcp
+              - 57400/tcp
+        links:
+          - endpoints: ["srl1:e1-1", "srl2:e1-1"]

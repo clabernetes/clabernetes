@@ -36,6 +36,8 @@ func exposeTypeToServiceType(exposeType string) k8scorev1.ServiceType {
 	switch exposeType {
 	case string(k8scorev1.ServiceTypeClusterIP), exposeTypeHeadless:
 		return k8scorev1.ServiceTypeClusterIP
+	case string(k8scorev1.ServiceTypeNodePort):
+		return k8scorev1.ServiceTypeNodePort
 	default:
 		return k8scorev1.ServiceTypeLoadBalancer
 	}
