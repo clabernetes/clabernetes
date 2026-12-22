@@ -37,9 +37,11 @@ which keeps the exposed port set a declared list rather than "everything the nod
    source of truth the node's expose Service (named after the node itself) is programmed
    from.
 
-Clients always connect to the node's natural port: the Service listens on the destination port
-and targets that same port on the device Pod directly, with no Docker port publication in
-between. This is why `ports` entries declare a destination port only. Declared `aliases`
+Through the Service's virtual IP (`ClusterIP`, `Headless`) or a `LoadBalancer` address, clients
+connect to the node's natural port: the Service listens on the destination port and targets that
+same port on the device Pod directly, with no Docker port publication in between. This is why
+`ports` entries declare a destination port only. With `NodePort`, clients connect to the port the
+API server allocated instead; see the `NodePort` section below. Declared `aliases`
 each add an extra headless Service selecting the node's Pod under the alias name.
 
 An expose Service forwards to its node whether or not the node is ready, so a node answers as
@@ -101,6 +103,16 @@ spec:
 - No load balancer controller is involved and no load balancer address is reported.
 - Each allocation is kept across reconciles, so a node keeps its ports while it exists.
 
+To find the port to connect to, read the expose Service (named after the node) and take
+`nodePort` for the device port you want:
+
+```shell
+kubectl -n <namespace> get service <node-name> \
+  -o jsonpath='{range .spec.ports[*]}{.port}{" -> "}{.nodePort}{"\n"}{end}'
+```
+
+Connect to `<any-cluster-node-address>:<nodePort>`.
+
 **Why not `LoadBalancer`:** a cluster that serves `LoadBalancer` Services with a host-level
 implementation, such as k3s's built-in ServiceLB, binds **every Service port on the cluster
 hosts** (`hostPort`). A node exposing `22` then takes over port 22 of the hosts, and SSH to the
@@ -108,15 +120,16 @@ cluster nodes lands on the device. `NodePort` avoids that.
 
 ### The node port range is shared by the whole cluster
 
-Whatever the Service type, every exposed port of every node takes one node port (a `LoadBalancer`
-Service allocates them too), and the range holds 2768 by default. By default c9s exposes every
+Every exposed port of every node on a `NodePort` Service takes one node port, and so does each
+port on a `LoadBalancer` Service that allocates node ports (the default). `ClusterIP` and
+`Headless` Services take none. The range holds 2768 by default. By default c9s exposes every
 port a device image declares, on top of the management list below. Images that declare many ports
 use up the range quickly: the vrnetlab-style VM images of Arrcus and Juniper declare 100 ports
 (`10000-10099`) in addition to the management set, so each such node takes about 116 node ports.
 A 38-node topology of them needs over 4000, more than the whole range, and sooner on a cluster
 that already runs other labs. Creating the Service for the nodes past the limit then fails with
-`range is full`, and those nodes never come up (they report `PlanApplied=False` with reason
-`ServiceApplyFailed`).
+`range is full`; the error is returned by the reconcile (visible in the manager log) and retried,
+and those nodes' Services are not created until node ports are freed.
 
 To keep a large topology inside the range, list only the ports you need and turn automatic
 exposure off. That drops both the image-declared ports and the default list, so include SSH if you

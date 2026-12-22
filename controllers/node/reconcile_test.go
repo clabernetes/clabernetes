@@ -565,6 +565,78 @@ func TestReconcileExposeServiceFollowsRealizedManagementAddress(t *testing.T) {
 	}
 }
 
+func TestReconcileExposeServiceReportsNoAddressAfterSwitchToNodePort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		renderedTyp k8scorev1.ServiceType
+		wantAddress string
+	}{
+		{name: "node port", renderedTyp: k8scorev1.ServiceTypeNodePort, wantAddress: ""},
+		{name: "cluster ip", renderedTyp: k8scorev1.ServiceTypeClusterIP, wantAddress: ""},
+		{
+			name:        "load balancer",
+			renderedTyp: k8scorev1.ServiceTypeLoadBalancer,
+			wantAddress: "192.0.2.10",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			node := nodeReconcileTestNode()
+			exposedPorts := &clabernetesapisv1alpha1.NodeExposedPorts{
+				Ports: []clabernetesapisv1alpha1.NodeExposedPort{{
+					DestinationPort: 22,
+					ExposePort:      22,
+					Protocol:        string(k8scorev1.ProtocolTCP),
+				}},
+			}
+			serviceReconciler := NewServiceReconciler(
+				&claberneteslogging.FakeInstance{},
+				clabernetesconfig.GetFakeManager,
+			)
+
+			// The Node's expose Service was a LoadBalancer that already has an ingress address.
+			existing := serviceReconciler.RenderExposeService(
+				node, node.GetName(), &ResolvedProfile{}, exposedPorts, nil,
+			)
+			existing.Spec.Type = k8scorev1.ServiceTypeLoadBalancer
+			existing.OwnerReferences = []metav1.OwnerReference{{UID: node.GetUID()}}
+			existing.Status.LoadBalancer.Ingress = []k8scorev1.LoadBalancerIngress{
+				{IP: "192.0.2.10"},
+			}
+
+			client := ctrlruntimefake.NewClientBuilder().
+				WithScheme(nodeReconcileTestScheme(t)).
+				WithObjects(node, existing).
+				Build()
+			reconciler := &Reconciler{
+				Log:               &claberneteslogging.FakeInstance{},
+				Client:            client,
+				ServiceReconciler: serviceReconciler,
+			}
+
+			rendered := serviceReconciler.RenderExposeService(
+				node, node.GetName(), &ResolvedProfile{}, exposedPorts, nil,
+			)
+			rendered.Spec.Type = test.renderedTyp
+
+			address, err := reconciler.reconcileRenderedExposeService(ctx, node, rendered)
+			if err != nil {
+				t.Fatalf("reconciling expose Service: %s", err)
+			}
+
+			if address != test.wantAddress {
+				t.Fatalf("returned address = %q, want %q", address, test.wantAddress)
+			}
+		})
+	}
+}
+
 func TestRenderExposeServiceResolvesApplicationProtocols(t *testing.T) {
 	t.Parallel()
 
