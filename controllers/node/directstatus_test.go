@@ -14,6 +14,7 @@ import (
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
 	clabernetesinternaldeviceplan "github.com/clabernetes/clabernetes/internal/deviceplan"
 	clabernetesinternaldirectpod "github.com/clabernetes/clabernetes/internal/directpod"
+	clabernetesinternalocimetadata "github.com/clabernetes/clabernetes/internal/ocimetadata"
 	claberneteslogging "github.com/clabernetes/clabernetes/logging"
 	k8sappsv1 "k8s.io/api/apps/v1"
 	k8scorev1 "k8s.io/api/core/v1"
@@ -26,6 +27,7 @@ import (
 	clientgoevents "k8s.io/client-go/tools/events"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlruntimefake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func TestDirectConditionEventsRetainFailuresAndFinalReadiness(t *testing.T) {
@@ -219,10 +221,138 @@ func TestReportDirectPreflightFailureStampsServiceApplyErrors(t *testing.T) {
 			if condition == nil || condition.Status != metav1.ConditionFalse ||
 				condition.Reason != test.wantReason ||
 				!strings.Contains(condition.Message, "reconciling expose Service of Node") ||
-				!strings.Contains(condition.Message, test.cause.Error()) {
+				!strings.Contains(condition.Message, test.cause.Error()) ||
+				!strings.Contains(condition.Message, "already updated") ||
+				strings.Contains(condition.Message, "left unchanged") {
 				t.Fatalf("PlanApplied condition = %#v, want reason %q", condition, test.wantReason)
 			}
 		})
+	}
+}
+
+func TestDirectReconcileStampsServiceApplyFailureAfterDeploymentApply(t *testing.T) {
+	tests := []struct {
+		name string
+		// fails reports whether creating the named Service fails.
+		fails         func(node *clabernetesapisv1alpha1.Node, name string) bool
+		wantOperation string
+	}{
+		{
+			name: "fabric service",
+			fails: func(node *clabernetesapisv1alpha1.Node, name string) bool {
+				return name == FabricServiceName(node.GetName())
+			},
+			wantOperation: "reconciling fabric Service",
+		},
+		{
+			name: "expose service",
+			fails: func(node *clabernetesapisv1alpha1.Node, name string) bool {
+				return name == node.GetName()
+			},
+			wantOperation: "reconciling expose Service",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			testDirectReconcileServiceApplyFailure(t, test.fails, test.wantOperation)
+		})
+	}
+}
+
+func testDirectReconcileServiceApplyFailure(
+	t *testing.T,
+	fails func(node *clabernetesapisv1alpha1.Node, name string) bool,
+	wantOperation string,
+) {
+	t.Helper()
+
+	ctx := context.Background()
+	node := planInputTestNode(
+		"future-a",
+		"uid-future-a",
+		"future-kind-known-only-to-imported-package",
+		"registry.example/device:1",
+	)
+
+	scheme := plannerTestScheme(t)
+	if err := k8sappsv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	base := ctrlruntimefake.NewClientBuilder().WithScheme(scheme).
+		WithStatusSubresource(&clabernetesapisv1alpha1.Node{}).WithObjects(node).Build()
+	// The cluster has no NodePort left: every Service create fails, as the API server does.
+	client := interceptor.NewClient(base, interceptor.Funcs{
+		Create: func(
+			ctx context.Context,
+			c ctrlruntimeclient.WithWatch,
+			obj ctrlruntimeclient.Object,
+			opts ...ctrlruntimeclient.CreateOption,
+		) error {
+			if _, ok := obj.(*k8scorev1.Service); ok && fails(node, obj.GetName()) {
+				return apimachineryerrors.NewInternalError(errNodePortRangeFull)
+			}
+
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	reconciler := NewReconciler(
+		&claberneteslogging.FakeInstance{}, client, client, "clabernetes",
+		clabernetesconfig.GetFakeManager,
+	)
+	reconciler.DirectRuntimeImage = "example/c9s-manager@sha256:cccccccc"
+	reconciler.DirectCompatibility = func() (clabernetesinternaldeviceplan.Compatibility, error) {
+		return planInputTestCompatibility(), nil
+	}
+	reconciler.DirectPlatform = clabernetesinternalocimetadata.Platform{
+		OS:           "linux",
+		Architecture: "amd64",
+	}
+	reconciler.ImageMetadataResolver.Resolver = &fakeOCIMetadataResolver{
+		result: &clabernetesinternalocimetadata.Metadata{
+			SchemaVersion:   clabernetesinternalocimetadata.SchemaVersion,
+			DigestReference: "registry.example/device@sha256:" + strings.Repeat("a", 64),
+		},
+	}
+	reconciler.PlannerReconciler.ReadLogs = directTestWorkerLogs(t, base)
+
+	var reconcileErr error
+
+	for range 12 {
+		if reconcileErr = reconciler.Reconcile(ctx, node); reconcileErr != nil {
+			break
+		}
+
+		completeDirectTestWorkers(ctx, t, base, node.GetNamespace())
+	}
+
+	if _, ok := errors.AsType[*serviceApplyError](reconcileErr); !ok {
+		t.Fatalf("Reconcile() error = %v, want a *serviceApplyError", reconcileErr)
+	}
+
+	// The Deployment was applied before the Service failed, which is what the status must say.
+	if err := base.Get(
+		ctx, ctrlruntimeclient.ObjectKeyFromObject(node), &k8sappsv1.Deployment{},
+	); err != nil {
+		t.Fatalf("Deployment was not applied before the Service failure: %v", err)
+	}
+
+	stored := &clabernetesapisv1alpha1.Node{}
+	if err := base.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(node), stored); err != nil {
+		t.Fatal(err)
+	}
+
+	condition := apimachinerymeta.FindStatusCondition(
+		stored.Status.Conditions,
+		clabernetesapisv1alpha1.NodeConditionPlanApplied,
+	)
+	if condition == nil || condition.Status != metav1.ConditionFalse ||
+		condition.Reason != "ServiceApplyFailed" ||
+		!strings.Contains(condition.Message, wantOperation) ||
+		!strings.Contains(condition.Message, errNodePortRangeFull.Error()) ||
+		!strings.Contains(condition.Message, "already updated") {
+		t.Fatalf("PlanApplied condition = %#v, want ServiceApplyFailed", condition)
 	}
 }
 

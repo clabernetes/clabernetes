@@ -222,7 +222,7 @@ func (r *Reconciler) reportDirectPreflightFailure(
 		clabernetesapisv1alpha1.NodeConditionPlanApplied,
 		metav1.ConditionFalse,
 		reason,
-		message+"; the last successfully applied device workload was left unchanged",
+		message+directPreflightOutcome(err),
 	)
 
 	if updateErr := r.updateNodeStatus(ctx, node, desiredStatus); updateErr != nil {
@@ -237,6 +237,17 @@ func (r *Reconciler) reportDirectPreflightFailure(
 	)
 
 	return nil
+}
+
+// directPreflightOutcome says what the failed reconcile did to the device workload. Every failure
+// before the Deployment apply leaves the last applied workload untouched; a Service failure
+// happens after it, so the new Pod template has already been applied and may be rolling.
+func directPreflightOutcome(err error) string {
+	if _, ok := errors.AsType[*serviceApplyError](err); ok {
+		return "; the device workload was already updated, only its Services could not be applied"
+	}
+
+	return "; the last successfully applied device workload was left unchanged"
 }
 
 func directPreflightDiagnostic(err error) (reason, message string, report bool) {
