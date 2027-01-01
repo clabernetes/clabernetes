@@ -1,0 +1,195 @@
+---
+title: "0.13"
+---
+
+2027-01-01 · [Full Changelog](https://github.com/clabernetes/clabernetes/compare/v0.12.1...main)
+
+<ReleaseHero
+  from="0.12.1"
+  version="0.13.0"
+  tagline="node ports, fewer drops"
+  highlight="drops"
+  facts={['containerlab 0.84.0', 'NodePort services', 'apply failures on the Node', 'burst-sized wire buffers']}
+/>
+
+## Containerlab 0.84
+
+c9s now embeds containerlab 0.84.0. The node vocabulary snapshot, the plan compatibility digest,
+the chart goldens, and the documentation links track the new release, and the adapter picks up the
+upstream API change that threads a `context` through `LoadOrGenerateCertificate`.
+
+The new [`rtbrick_bngblaster`](https://containerlab.dev/manual/kinds/rtbrick_bngblaster/) kind and
+its `bngblaster` alias plan out of the box. Fresh installations ship reviewed request-only
+defaults for both names, 1 CPU and 1Gi, which matches the upstream lab examples, so a large
+emulation still needs a profile. The
+[shipped kind request defaults](/docs/guides/resource-management#shipped-kind-request-defaults)
+table lists the new entries.
+
+Device certificates are hardened by the same update. Containerlab's certificate package issues
+RFC 5280 conformant certificates now: cryptographically random 128-bit serial numbers instead of
+the hardcoded ones, a SHA-256 key-derived subject key identifier that the leaf's authority key
+identifier links to, and explicit basic constraints on leaves. Duplicate serial numbers across
+nodes signed by one CA, which strict TLS clients such as Firefox's NSS reject, are gone. c9s keeps
+existing material as it is: a certificate bundle lives in an immutable content-addressed Secret
+and is validated rather than reissued, so the change shows up in bundles created after the
+upgrade.
+
+Done in [#418](https://github.com/clabernetes/clabernetes/pull/418)
+
+## NodePort Service exposure
+
+`exposeType` accepts `NodePort` on a Topology and on a NodeProfile. Every exposed port is
+published on every cluster node at a port the API server allocates from its node port range, and
+c9s never pins one:
+
+```yaml
+apiVersion: c9s.run/v1alpha1
+kind: Topology
+metadata:
+  name: nodeport
+spec:
+  expose:
+    exposeType: NodePort
+    disableAutoExpose: true
+  definition:
+    containerlab: |
+      name: nodeport
+      topology:
+        nodes:
+          srl1:
+            kind: nokia_srlinux
+            image: ghcr.io/nokia/srlinux:latest
+            ports:
+              - 22/tcp
+              - 57400/tcp
+```
+
+NodePort is the one mode where clients do not use the node's natural port. Read the allocated port
+from the expose Service (named after the node) and connect to it at any cluster-node address:
+
+```shell
+kubectl -n <namespace> get service srl1 \
+  -o jsonpath='{range .spec.ports[*]}{.port}{" -> "}{.nodePort}{"\n"}{end}'
+```
+
+No load balancer controller is involved and no load balancer address is reported, which also
+sidesteps a host-level load balancer hazard: k3s's ServiceLB binds every `LoadBalancer` Service
+port on the cluster hosts as a `hostPort`, so a node exposing `22` takes over port 22 of the
+hosts. Switching an existing Service from `LoadBalancer` to another type no longer leaves the old
+load balancer address in the Node status either.
+
+The node port range belongs to the whole cluster. Every exposed port takes one node port, and so
+does each port of a `LoadBalancer` Service that allocates them, which is the default; `ClusterIP`
+and `Headless` take none. With 2768 ports by default, a topology of the vrnetlab-style Arrcus and
+Juniper VM images, which declare 100 ports each on top of the management set, exhausts the range
+by the 24th node. `disableAutoExpose` with an explicit `ports` list is how a large lab stays
+inside the range, and it drops the default management list too.
+
+When the range is full, the affected Nodes report it instead of quietly keeping an earlier
+condition, described in [Failures on the Node status](#failures-on-the-node-status). The
+[Service Types](/docs/guides/expose-configuration#nodeport) section covers reading, budgeting,
+and the exhaustion behavior, and `examples/expose/nodeport.yaml` is a worked example.
+
+Done in [#413](https://github.com/clabernetes/clabernetes/pull/413), thanks to
+  [@fahadnaeemkhan](https://github.com/fahadnaeemkhan)
+
+## Expose Services no longer wait for readiness
+
+An expose Service forwards to its node whether or not the node is ready, so a device answers as
+soon as it is operational. Readiness still follows the health check of the node's kind and is
+still reported on the Node; it no longer gates access to the device.
+
+The case that exposed this is Nokia EDA with SR-SIM: EDA replaces the node configuration, the new
+configuration has no NETCONF, and the SR-SIM health check dials NETCONF. The Node turned
+`notready` while it was up and serving, and its load balancer address refused new SSH and gNMI
+connections. A node that is still booting is no longer cut off for the same reason: the endpoint
+is published as soon as the Pod exists, and the device answers as soon as it listens, just as it
+does at its management address under containerlab.
+
+Done in [#408](https://github.com/clabernetes/clabernetes/pull/408), thanks to
+  [@FloSch62](https://github.com/FloSch62)
+
+## Nokia EDA onboarding ports
+
+Ports `50052` and `57410` are part of the default management port set. SR Linux already runs both
+gRPC servers for Nokia EDA, on `50052` for discovery and onboarding and on `57410` for management,
+but a c9s node answers only on declared ports, so EDA could not reach either unless every node
+declared them by hand. They carry the `c9s.run/gnmi` application-protocol hint like the other gNMI
+ports, and `disableAutoExpose` still removes them with the rest of the list.
+
+The remaining requirement is the address EDA dials. It has to be the node's own management
+address, which `useNodeMgmtIpv4Address` provides. The new
+[Nokia EDA guide](/docs/guides/nokia-eda) covers the topology, the LoadBalancer pool, and the EDA
+resources.
+
+Done in [#407](https://github.com/clabernetes/clabernetes/pull/407), thanks to
+  [@FloSch62](https://github.com/FloSch62)
+
+## Failures on the Node status
+
+A failure to write any object a Node owns is now reported on that Node instead of only in the
+manager log. The `PlanApplied` condition carries the reason for the object kind that failed
+(`Deployment`, `Service`, `ConfigMap`, `Secret`, or `PersistentVolumeClaim`), with `Invalid` when
+the API server rejected it and `ApplyFailed` when it could not be written:
+
+```bash
+kubectl -n <namespace> describe node.c9s.run srl1 | grep -A2 PlanApplied
+```
+
+A reason ending in `Invalid` is terminal until the spec changes; one ending in `ApplyFailed` is
+retried and clears on its own when the cluster recovers. Before this, a Node kept whatever
+condition an earlier reconcile had left, such as a stale `PlanMissingInput`, while its Deployment
+had already been applied and its Pod was running. A cluster that has run out of node ports was the
+case that made it visible.
+
+The message names the object and ends with what the failed pass left on the cluster: the last
+successfully applied device workload was left unchanged for a failure before the Deployment apply,
+or the device Deployment was already applied, only its Services could not be applied for a Service
+failure, which happens after it. A grouped Node reports on its primary and names the member whose
+Service failed. The
+[`PlanApplied` reference](/docs/guides/lab-operations#when-planapplied-is-false) lists every
+reason.
+
+Done in [#409](https://github.com/clabernetes/clabernetes/pull/409), thanks to
+  [@fahadnaeemkhan](https://github.com/fahadnaeemkhan)
+
+## Burst-sized wire receive buffers
+
+Every receive socket of the fabric wire now asks the kernel for a 4 MiB buffer: the shared UDP
+socket and each link's capture socket. The AF_PACKET socket that reads a device leg kept the
+default 208 KiB, roughly 1.5 ms of a gigabit stream, so a single TCP stream overflowed it and lost
+about 11k frames at the sender in a 10-second iperf3 run on an otherwise idle wire, along with the
+retransmits that follow. Throughput did not change; the loss did.
+
+The request uses `SO_RCVBUFFORCE` to grow past the host's `net.core.rmem_max`, and falls back to a
+clamped `SO_RCVBUF` where `CAP_NET_ADMIN` is unavailable. The sidecar runs privileged, so that
+holds in a normal install. Where a policy or admission webhook withholds the capability, the
+clamped buffer is no longer silent: the capture pump polls `PACKET_STATISTICS` and reports frames
+the kernel dropped because a capture queue was full as a `capture-queue` cause in the per-link
+diagnostic, next to `send-full`.
+
+```bash
+kubectl logs <device pod> -c clabwire
+```
+
+See [Link wire observability](/docs/guides/link-wire#observability) for the full cause list.
+
+Done in [#411](https://github.com/clabernetes/clabernetes/pull/411), thanks to
+  [@captainpacket](https://github.com/captainpacket)
+
+## Miscellaneous
+
+- A containerlab group that Kubernetes cannot carry as a label value no longer fails the compile.
+  Groups accept any string upstream, for example a comma-separated list, and the compiler copied
+  them into `c9s.run/topologyGroup`, so the API server rejected the Node and the lab never became
+  ready. The label is set only for a valid label value; the Node keeps the group in its spec, so
+  `containerlab inspect` still shows it, and the compile reports an `unusable-node-group` warning
+  at the block that declares it.
+  [#406](https://github.com/clabernetes/clabernetes/pull/406), thanks to
+  [@kiangribi](https://github.com/kiangribi)
+- Go modules and the docs-site toolchain with published advisories were bumped to patched
+  versions: the OpenTelemetry exporter stack, `vite`, `semver`, and `hast-util-raw` with its
+  `parse5` major update. `govulncheck` no longer reports any of those advisories reachable or
+  imported. Two `github.com/docker/docker` advisories remain open because they affect Docker Engine
+  daemon code that this repository does not compile in.
+  [#417](https://github.com/clabernetes/clabernetes/pull/417)
