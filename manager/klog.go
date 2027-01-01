@@ -55,5 +55,13 @@ func patchKlog(klogLogInstance claberneteslogging.Instance) error {
 
 	klog.SetOutput(klogLogInstance)
 
+	// klog writes a message to the output of its severity and of every lower one. Each of those
+	// writes is printed, as before, but only the one to INFO, which gets every message, is
+	// recorded.
+	repeat := claberneteslogging.Unrecorded(klogLogInstance)
+	for _, severity := range []string{"WARNING", "ERROR", "FATAL"} {
+		klog.SetOutputBySeverity(severity, repeat)
+	}
+
 	return nil
 }

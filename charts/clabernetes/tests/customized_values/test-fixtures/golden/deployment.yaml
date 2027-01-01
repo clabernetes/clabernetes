@@ -87,6 +87,13 @@ spec:
               value: "true"
             - name: C9S_DIAGNOSTICS
               value: "false"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.observability:4318
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  key: headers
+                  name: otlp
           resources:
             requests:
               memory: 128Mi
@@ -122,6 +129,13 @@ spec:
               value: "true"
             - name: C9S_DIAGNOSTICS
               value: "false"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.observability:4318
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  key: headers
+                  name: otlp
           resources:
             requests:
               memory: 128Mi

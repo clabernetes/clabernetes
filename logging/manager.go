@@ -77,6 +77,8 @@ type manager struct {
 	instances       map[string]*instance
 	instanceCancels map[string]context.CancelFunc
 	loggers         []func(...any)
+	sink            func(Record)
+	sinkFlush       func()
 }
 
 func (m *manager) SetLoggerFormatterAllInstances(formatter Formatter) {
@@ -131,6 +133,7 @@ func (m *manager) RegisterLogger(name, level string) error {
 		formatter: m.formatter,
 		c:         make(chan string),
 		done:      make(chan any),
+		sink:      m.sink,
 	}
 
 	go m.start(m.instances[name])
@@ -191,6 +194,10 @@ func (m *manager) Flush() {
 	}
 
 	wg.Wait()
+
+	if m.sinkFlush != nil {
+		m.sinkFlush()
+	}
 }
 
 func (m *manager) start(i *instance) {

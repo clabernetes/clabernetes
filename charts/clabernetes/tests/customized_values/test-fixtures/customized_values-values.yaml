@@ -29,6 +29,14 @@ globalConfig:
         endpoint: https://harbor.lab.example/v2/docker
         overridePath: true
 manager:
+  extraEnv:
+    - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      value: http://otel-collector.observability:4318
+    - name: OTEL_EXPORTER_OTLP_HEADERS
+      valueFrom:
+        secretKeyRef:
+          name: otlp
+          key: headers
   deploymentTolerations:
     - key: test_toleration_manager_only
       operator: Equal

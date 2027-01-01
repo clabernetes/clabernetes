@@ -31,6 +31,12 @@ manager:
   image: "" # ghcr.io/clabernetes/clabernetes/clabernetes-manager:{{ .Chart.Version }}
   imagePullPolicy: IfNotPresent
 
+  # extra environment variables of the manager containers. setting OTEL_EXPORTER_OTLP_ENDPOINT (and
+  # the other standard OTEL_* variables) sends the manager's logs and metrics over OTLP.
+  extraEnv: []
+  #  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+  #    value: http://otel-collector.observability:4318
+
   replicaCount: 3
   resources:
     requests:
