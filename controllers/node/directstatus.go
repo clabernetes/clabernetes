@@ -208,8 +208,8 @@ func (r *Reconciler) reportDirectPreflightFailure(
 	node *clabernetesapisv1alpha1.Node,
 	err error,
 ) error {
-	reason, message, report := directPreflightDiagnostic(err)
-	if !report {
+	diagnostic := classifyDirectPreflightFailure(err)
+	if !diagnostic.report {
 		return nil
 	}
 
@@ -221,8 +221,8 @@ func (r *Reconciler) reportDirectPreflightFailure(
 		node,
 		clabernetesapisv1alpha1.NodeConditionPlanApplied,
 		metav1.ConditionFalse,
-		reason,
-		message+"; the last successfully applied device workload was left unchanged",
+		diagnostic.reason,
+		diagnostic.message+diagnostic.note,
 	)
 
 	if updateErr := r.updateNodeStatus(ctx, node, desiredStatus); updateErr != nil {
@@ -239,24 +239,79 @@ func (r *Reconciler) reportDirectPreflightFailure(
 	return nil
 }
 
-func directPreflightDiagnostic(err error) (reason, message string, report bool) {
+// directPreflightDiagnostic is the one place that classifies a failed reconcile into a status
+// reason and the operator-facing message that goes with it, so the reason, the cause, and the
+// note about what the failed pass left on the cluster cannot drift apart.
+type directPreflightDiagnostic struct {
+	reason  string
+	message string
+	// note states what the failed pass left on the cluster; it is appended to the message when
+	// the condition is written.
+	note   string
+	report bool
+}
+
+const (
+	// directWorkloadUntouched is the note for every failure that precedes the Deployment apply:
+	// the last successfully applied workload is still the one running.
+	directWorkloadUntouched = "; the last successfully applied device workload was left unchanged"
+	// directServicesPending is the note for a failure after the Deployment apply. It claims only
+	// that the Deployment was applied, never that its Pod template changed: a retried pass whose
+	// Deployment already conformed writes nothing and still reaches the Service applies.
+	directServicesPending = "; the device Deployment was already applied, only its Services " +
+		"could not be applied"
+)
+
+func directApplyDiagnostic(applyErr *applyError) directPreflightDiagnostic {
+	// An object the API server rejects as invalid is terminal until the spec changes; anything
+	// else (an exhausted NodePort range, a timeout, a conflict) is retried and may clear on its
+	// own, but must still be visible while it persists.
+	suffix := "ApplyFailed"
+	if apimachineryerrors.IsInvalid(applyErr.cause) ||
+		apimachineryerrors.IsBadRequest(applyErr.cause) {
+		suffix = "Invalid"
+	}
+
+	// reconcileDirect applies the device Deployment before the per-Node Services, so a Service
+	// failure reports the Deployment as applied. Every other object is applied before it.
+	note := directWorkloadUntouched
+	if applyErr.kind == applyKindService {
+		note = directServicesPending
+	}
+
+	return directPreflightDiagnostic{
+		reason: applyErr.kind + suffix, message: applyErr.Error(), note: note, report: true,
+	}
+}
+
+func classifyDirectPreflightFailure(err error) directPreflightDiagnostic {
 	if planningErr, ok := errors.AsType[*clabernetesinternaldeviceplan.Error](err); ok {
-		return "Plan" + string(planningErr.Code), planningErr.Error(), true
+		return directPreflightDiagnostic{
+			reason: "Plan" + string(planningErr.Code), message: planningErr.Error(),
+			note: directWorkloadUntouched, report: true,
+		}
 	}
 
 	if metadataErr, ok := errors.AsType[*clabernetesinternalocimetadata.Error](err); ok {
-		return "OCIMetadata" + string(metadataErr.Code), metadataErr.Error(), true
+		return directPreflightDiagnostic{
+			reason: "OCIMetadata" + string(metadataErr.Code), message: metadataErr.Error(),
+			note: directWorkloadUntouched, report: true,
+		}
 	}
 
 	if pullSecretErr, ok := errors.AsType[*imagePullSecretError](err); ok {
 		// A referenced pull Secret the resolver cannot read blocks planning exactly like bad
 		// registry credentials do; without a condition the Node would sit with an empty status
 		// while the reconciler retries invisibly.
+		reason := "ImagePullSecretUnreadable"
 		if apimachineryerrors.IsNotFound(pullSecretErr.cause) {
-			return "ImagePullSecretMissing", pullSecretErr.Error(), true
+			reason = "ImagePullSecretMissing"
 		}
 
-		return "ImagePullSecretUnreadable", pullSecretErr.Error(), true
+		return directPreflightDiagnostic{
+			reason: reason, message: pullSecretErr.Error(), note: directWorkloadUntouched,
+			report: true,
+		}
 	}
 
 	if errors.Is(err, ErrInvalidPlanArtifact) || errors.Is(err, ErrInvalidPlannerInput) {
@@ -264,28 +319,27 @@ func directPreflightDiagnostic(err error) (reason, message string, report bool) 
 		// carrying a sensitive value). The refusal repeats identically on every reconcile, so
 		// without a condition the Node keeps its last status while only the manager log shows
 		// why the workload never rolls.
-		return "PlanRejected", err.Error(), true
+		return directPreflightDiagnostic{
+			reason: "PlanRejected", message: err.Error(), note: directWorkloadUntouched,
+			report: true,
+		}
 	}
 
 	if errors.Is(err, ErrPlanArtifactConflict) || errors.Is(err, ErrPlannerInputConflict) ||
 		errors.Is(err, ErrWorkerOutputConflict) {
 		// A foreign object occupies the content-addressed name of an immutable artifact;
 		// planning cannot progress until that object is removed.
-		return "PlanArtifactConflict", err.Error(), true
-	}
-
-	if applyErr, ok := errors.AsType[*deploymentApplyError](err); ok {
-		// The API server rejecting the rendered Deployment is terminal until the spec changes;
-		// anything else (a timeout, a conflict) is retried and may clear on its own.
-		if apimachineryerrors.IsInvalid(applyErr.cause) ||
-			apimachineryerrors.IsBadRequest(applyErr.cause) {
-			return "DeploymentInvalid", applyErr.Error(), true
+		return directPreflightDiagnostic{
+			reason: "PlanArtifactConflict", message: err.Error(), note: directWorkloadUntouched,
+			report: true,
 		}
-
-		return "DeploymentApplyFailed", applyErr.Error(), true
 	}
 
-	return "", "", false
+	if applyErr, ok := errors.AsType[*applyError](err); ok {
+		return directApplyDiagnostic(applyErr)
+	}
+
+	return directPreflightDiagnostic{}
 }
 
 //nolint:gocognit // one status-projection pass over every plan family.

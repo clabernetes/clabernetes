@@ -12,7 +12,9 @@ import (
 	apimachineryerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	apimachinerytypes "k8s.io/apimachinery/pkg/types"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlruntimefake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // artifactTestPlan builds a plan with one regular and one sensitive generated artifact.
@@ -160,6 +162,68 @@ func TestPlanArtifactReconcilerPersistsDigestNamedObjects(t *testing.T) {
 	if string(private.Data[PlanArtifactKey]) != "tls material\n" ||
 		!metav1.IsControlledBy(private, node) {
 		t.Fatalf("persisted Secret artifact = %#v", private)
+	}
+}
+
+// TestPlanArtifactApplyFailureReportsTheStoredKind pins the kind an artifact apply failure reports:
+// a sensitive artifact is stored as a Secret and everything else as a ConfigMap. The typed object's
+// own GVK is empty until it goes through an API client, so it cannot be read from the rendered
+// object, and a wrong or empty kind would make the status reason unusable.
+func TestPlanArtifactApplyFailureReportsTheStoredKind(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name      string
+		sensitive bool
+		wantKind  string
+	}{
+		{name: "regular artifact", wantKind: "ConfigMap"},
+		{name: "sensitive artifact", sensitive: true, wantKind: "Secret"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			node := nodeReconcileTestNode()
+			base := ctrlruntimefake.NewClientBuilder().
+				WithScheme(nodeReconcileTestScheme(t)).WithObjects(node).Build()
+			// The cluster refuses new objects of either kind.
+			client := interceptor.NewClient(base, interceptor.Funcs{
+				Create: func(
+					_ context.Context,
+					_ ctrlruntimeclient.WithWatch,
+					_ ctrlruntimeclient.Object,
+					_ ...ctrlruntimeclient.CreateOption,
+				) error {
+					return apimachineryerrors.NewInternalError(errWorkspaceQuotaExceeded)
+				},
+			})
+			reconciler := &PlanArtifactReconciler{Client: client}
+
+			err := reconciler.ensureOne(
+				ctx,
+				node,
+				clabernetesinternaldeviceplan.FilePlan{},
+				clabernetesinternaldeviceplan.ArtifactContent{
+					Digest: strings.Repeat("0", 64), Sensitive: test.sensitive,
+				},
+			)
+
+			var applyErr *applyError
+			if !errors.As(err, &applyErr) {
+				t.Fatalf("ensureOne() error = %v, want an *applyError", err)
+			}
+
+			if applyErr.kind != test.wantKind {
+				t.Fatalf("applyError kind = %q, want %q", applyErr.kind, test.wantKind)
+			}
+
+			diagnostic := classifyDirectPreflightFailure(err)
+			if want := test.wantKind + "ApplyFailed"; !diagnostic.report ||
+				diagnostic.reason != want {
+				t.Fatalf("diagnostic = %#v, want reason %q", diagnostic, want)
+			}
+		})
 	}
 }
 

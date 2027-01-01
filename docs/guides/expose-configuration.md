@@ -237,8 +237,23 @@ that declare many ports use up the range quickly: the vrnetlab-style VM images o
 Juniper declare 100 ports (`10000-10099`) in addition to the management set, so each such node
 consumes about 116 node ports. A 38-node topology of them needs over 4000, more than the whole
 range, and less on a cluster that already runs other labs. Creating the Service for the nodes
-past the limit fails with `range is full`. The reconcile returns that error (visible in the
-manager log) and retries; those nodes' Services are not created until node ports are freed.
+past the limit fails with `range is full`. The reconcile retries and those nodes' Services are not
+created until node ports are freed.
+
+The affected Nodes report it as `PlanApplied=False` with reason `ServiceApplyFailed` and the API
+error in the message:
+
+```bash
+kubectl -n <namespace> describe node.c9s.run <node-name> | grep -A2 PlanApplied
+# ... reconciling expose Service of Node "<node-name>": Internal error occurred: failed to
+# allocate a nodePort: range is full; the device Deployment was already applied, only its
+# Services could not be applied
+```
+
+The device workload is unaffected: it was applied before the Services and keeps running, so the
+node is still reachable inside the cluster. Only its expose Service is missing. A Service the API
+server rejects as invalid instead reports `ServiceInvalid`, which needs a spec change rather than
+free node ports.
 
 To keep a large topology inside the range, list only the ports you need and turn automatic
 exposure off. That drops both the image-declared ports and the default list, so include SSH if
