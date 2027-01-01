@@ -54,7 +54,7 @@ type NodeProfileExpose struct {
 	// +optional
 	DisableAutoExpose *bool `json:"disableAutoExpose,omitempty"`
 	// ExposeType configures the Service type used for exposing Nodes.
-	// +kubebuilder:validation:Enum=None;ClusterIP;Headless;LoadBalancer
+	// +kubebuilder:validation:Enum=None;ClusterIP;Headless;NodePort;LoadBalancer
 	// +optional
 	ExposeType string `json:"exposeType,omitempty"`
 	// UseNodeMgmtIpv4Address assigns a Node's management IPv4 address, pinned or allocated, as

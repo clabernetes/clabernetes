@@ -56,7 +56,8 @@ their built-in defaults or, where available, Config resolution. `spec.resources`
 field-level selection: its quantities are not deep-merged with kind/image/generic resource blocks,
 and `resources: {}` explicitly suppresses those global blocks. Service exposure uses the built-in
 `LoadBalancer` default because Config has no exposure-mode field. Set `spec.expose.exposeType` to
-`ClusterIP`, `Headless`, or `None` to override it.
+`ClusterIP`, `Headless`, `NodePort`, or `None` to override it. See
+[Service Types](/docs/guides/expose-configuration#service-types) for each mode.
 
 `spec.deployment.networkIsolation` runs the device's data-plane interfaces in a private network
 namespace. `true` isolates the device-side interfaces while the connectivity sidecar keeps
