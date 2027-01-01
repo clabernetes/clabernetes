@@ -288,6 +288,9 @@ globalConfig:
       plvision_sonic: &vm-2-5-plvision
         requests: {cpu: "2", memory: 5Gi}
       rare: *light
+      rtbrick_bngblaster: &bngblaster
+        requests: {cpu: "1", memory: 1Gi}
+      bngblaster: *bngblaster
       sonic-vm: *vm-2-5
       sonic-vs: *native-medium
       spirent_stc: *native-medium

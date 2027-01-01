@@ -604,6 +604,11 @@ var importedMethodCoverage = []ImportedMethodCoverage{
 		Reason: "only the imported SSH configuration file path reads it, which c9s does not run",
 	},
 	{
+		Interface: importedInterfaceNode, Method: "ExecInteractiveShell", State: CoverageUnused,
+		Reason: "only the imported TUI picks the shell of a session it opens, which c9s " +
+			"does not run",
+	},
+	{
 		Interface: importedInterfaceNode, Method: "GetContainerStatus", State: CoverageExercised,
 		Reach: ReachImported, Reason: "reached through ExecFunction in retained live hooks",
 	},

@@ -418,7 +418,11 @@ func discoverCertificateRequests(
 			behaviorImportedCertificateRequest,
 			"containerlab generic certificate request panicked",
 			func() error {
-				_, issueErr := genericNode.LoadOrGenerateCertificate(infrastructure, topologyName)
+				_, issueErr := genericNode.LoadOrGenerateCertificate(
+					ctx,
+					infrastructure,
+					topologyName,
+				)
 
 				return issueErr
 			},
