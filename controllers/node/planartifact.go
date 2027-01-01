@@ -271,7 +271,11 @@ func (r *PlanArtifactReconciler) ensureOne(
 	}, existing)
 	if apimachineryerrors.IsNotFound(err) {
 		if err = r.Client.Create(ctx, desired); err != nil {
-			return fmt.Errorf("creating generated plan artifact object: %w", err)
+			// A sensitive artifact is a Secret and everything else a ConfigMap; report the kind
+			// that was actually rejected so the reason names the object the operator must find.
+			return wrapApplyError(
+				node, planArtifactKind(artifact), "reconciling generated plan artifact", err,
+			)
 		}
 
 		return nil
@@ -281,6 +285,17 @@ func (r *PlanArtifactReconciler) ensureOne(
 	}
 
 	return planArtifactObjectConforms(node, existing, file)
+}
+
+// planArtifactKind is the Kubernetes Kind ensureOne stores an artifact as: a Secret when the
+// bytes are sensitive, otherwise a ConfigMap. The typed object's own GVK is empty until it is
+// sent through an API client, so it cannot be read from the rendered object.
+func planArtifactKind(artifact clabernetesinternaldeviceplan.ArtifactContent) string {
+	if artifact.Sensitive {
+		return applyKindSecret
+	}
+
+	return applyKindConfigMap
 }
 
 // planArtifactObjectConforms proves an existing immutable artifact object carries exactly the

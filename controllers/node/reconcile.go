@@ -518,7 +518,7 @@ func (r *Reconciler) reconcileDirectAliasServices(
 				r.Log.Infof("creating alias service %q for node %q", alias, node.GetName())
 
 				if createErr := r.Client.Create(ctx, rendered); createErr != nil {
-					return createErr
+					return wrapServiceApplyError(node, aliasServiceOperation(alias), createErr)
 				}
 
 				continue
@@ -545,11 +545,21 @@ func (r *Reconciler) reconcileDirectAliasServices(
 		r.Log.Infof("updating alias service %q for node %q", alias, node.GetName())
 
 		if updateErr := r.updateService(ctx, existing, rendered, node.GetUID()); updateErr != nil {
-			return updateErr
+			return wrapServiceApplyError(node, aliasServiceOperation(alias), updateErr)
 		}
 	}
 
-	return r.pruneDirectAliasServices(ctx, node, desired)
+	if err := r.pruneDirectAliasServices(ctx, node, desired); err != nil {
+		return wrapServiceApplyError(node, "pruning alias Services", err)
+	}
+
+	return nil
+}
+
+// aliasServiceOperation names the alias whose Service could not be applied. An operator needs the
+// name to find the object with kubectl, so it belongs in the message rather than only in the log.
+func aliasServiceOperation(alias string) string {
+	return fmt.Sprintf("reconciling alias Service %q", alias)
 }
 
 func (r *Reconciler) pruneDirectAliasServices(

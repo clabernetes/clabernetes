@@ -258,7 +258,9 @@ func (r *PlannerReconciler) executeWorkerAttempt(
 	if _, _, err = (&PlannerInputConfigMapReconciler{
 		Client: r.Client, MaxInputBytes: maxInputBytes,
 	}).Ensure(ctx, node, inputArtifact); err != nil {
-		return nil, podName, false, err
+		return nil, podName, false, wrapApplyError(
+			node, applyKindConfigMap, "reconciling planner input ConfigMap", err,
+		)
 	}
 	policy, err := RenderPlannerNetworkPolicy(renderInput)
 	if err != nil {
@@ -378,7 +380,10 @@ func (r *PlannerReconciler) executeWorkerAttempt(
 			}).Ensure(ctx, node, PlannerInputArtifact{
 				CanonicalInput: finalCanonical, SensitiveValues: sensitiveValues,
 			}); canonicalErr != nil {
-				return nil, podName, false, canonicalErr
+				return nil, podName, false, wrapApplyError(
+					node, applyKindConfigMap, "reconciling planner input ConfigMap",
+					canonicalErr,
+				)
 			}
 			if err = (&PlanArtifactReconciler{Client: r.Client}).Ensure(
 				ctx,

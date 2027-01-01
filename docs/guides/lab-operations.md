@@ -48,13 +48,42 @@ preparation, and connectivity conditions, the plan digest, and the applied NodeP
 | Condition | Meaning |
 | --- | --- |
 | `NodeProfileResolved` | the referenced NodeProfile exists |
-| `PlanApplied` | the current spec was planned and rendered; when `False`, the reason names the cause, for example `PlanPending`, `ImagePullSecretMissing`, `OCIMetadataResolveManifest`, `PlanRejected`, or `DeploymentInvalid` |
+| `PlanApplied` | the current spec was planned, rendered, and written to the cluster; when `False`, the reason names the cause, see [When `PlanApplied` is `False`](#when-planapplied-is-false) |
 | `Prepared` | the preparation init container staged and verified every file |
 | `ConnectivityReady` | every interface of the cold-start plan exists |
 | `ContainersReady` | every application container of the Node runs and passes its probes |
 | `LinkLifecycleAction` | the action taken for the latest Link-only change: `live` or `recreate` (`restart` also recreates the Pod) |
 | `DeviceStateReset` | progress of a device-state reset, see [Persistent storage](/docs/guides/persistence) |
 | `Stopped` | `True` once a stopped Node's Pod is gone; `False` with reason `Stopping` while it terminates, or `Running`, see [Stopping, starting, and restarting a Node](#stopping-starting-and-restarting-a-node) |
+
+### When `PlanApplied` is `False`
+
+The reason names the cause. Reasons that end in `Invalid` are terminal until the spec changes,
+because the API server rejected the rendered object; reasons that end in `ApplyFailed` are retried
+and clear on their own when the cluster recovers.
+
+| Reason | Cause |
+| --- | --- |
+| `PlanPending` | the spec changed and is being planned and applied |
+| `PlanMissingInput`, `PlanInvalidInput`, `PlanInvariant` | planning could not derive a plan from the current definitions |
+| `ImagePullSecretMissing`, `ImagePullSecretUnreadable` | a referenced image pull Secret is absent or unreadable |
+| `OCIMetadata*` | registry metadata could not be resolved for an image |
+| `PlanRejected` | the controller refused to publish a plan artifact (malformed, oversized, or carrying a sensitive value) |
+| `PlanArtifactConflict` | a foreign object occupies the content-addressed name of an immutable artifact |
+| `NodeProfileNotFound`, `NodeProfileConflict` | the referenced NodeProfile is missing, or the group references incompatible profiles |
+| `DeploymentInvalid`, `DeploymentApplyFailed` | the device Deployment was rejected, or could not be written |
+| `ServiceInvalid`, `ServiceApplyFailed` | a fabric, alias, or expose Service was rejected, or could not be written; see [NodePort exhaustion](/docs/guides/expose-configuration#nodeport-exhaustion) |
+| `ConfigMapApplyFailed`, `SecretApplyFailed`, `PersistentVolumeClaimApplyFailed` | a plan ConfigMap, Secret, or claim could not be written |
+
+The `ApplyFailed` message also says what the failed pass left on the cluster: `the last
+successfully applied device workload was left unchanged` for a failure before the Deployment apply,
+or `the device Deployment was already applied, only its Services could not be applied` for a
+Service failure, which happens after it.
+
+For a grouped Node (`network-mode: container:<primary>`) the primary owns the shared workload and
+reconciles every member's Services, so the primary carries the failure condition and its message
+names the member whose Service failed, for example
+`reconciling fabric Service of Node "srl2": ...`.
 
 A spec change flips readiness to `notready` at once, with `PlanApplied=False` and reason
 `PlanPending`, and readiness returns when the new plan is applied. Wait for a Node with:
