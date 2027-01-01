@@ -71,7 +71,7 @@ Ports you select are being configured on whichever [Service type](#service-types
 ### NodeProfile Configuration
 
 When defining c9s Nodes individually, you configure exposure through an explicitly referenced, same-namespace located
-[NodeProfile](../docs/crd/node-profile#spec-expose-exposetype) resource. Profiles are not selected by labels and are not merged:
+[NodeProfile](/docs/crd/node-profile#spec-expose-exposetype) resource. Profiles are not selected by labels and are not merged:
 
 ```yaml
 apiVersion: c9s.run/v1alpha1
