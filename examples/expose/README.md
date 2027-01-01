@@ -57,6 +57,15 @@ spec:
     exposeType: Headless
 ```
 
+### nodeport.yaml
+
+Publishes each declared port on every cluster node at a port allocated from the API server's node
+port range. It uses `disableAutoExpose` to select a small, explicit port list instead of consuming
+the shared node-port range for the default and image-declared ports.
+
+Use the [NodePort guide](../../docs/guides/expose-configuration.md#nodeport) to read the allocated
+port and connect to it at any cluster-node address.
+
 ### no-auto-expose.yaml
 
 Disables automatic port exposure with `disableAutoExpose: true`.
@@ -112,8 +121,11 @@ When `disableAutoExpose: false` (default), these ports are automatically exposed
 | `LoadBalancer` | External access via cloud LB (default) |
 | `ClusterIP` | Internal cluster access only |
 | `Headless` | Direct Pod addresses through Service DNS |
-| `NodePort` | Each port on every cluster node, at a port from the API server's node port range |
+| `NodePort` | Published on every cluster node at an API-server-allocated port |
 | `None` | No per-node expose Service |
+
+The [Service Types guide](../../docs/guides/expose-configuration.md#service-types) is the complete
+per-mode reference.
 
 ## Related
 

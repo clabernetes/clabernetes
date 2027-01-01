@@ -10,8 +10,9 @@ Nodes while keeping internal fabric and alias discovery separate from user-facin
 ### Requirement: Expose type is the single Service exposure mode
 
 The system SHALL use `exposeType` as the only API field controlling the kind or absence of a
-Node's expose Service. The accepted values SHALL be `LoadBalancer`, `ClusterIP`, `Headless`, `NodePort`,
-and `None`; the Topology and NodeProfile schemas MUST reject the removed `disableExpose` field.
+Node's expose Service. The accepted values SHALL be `LoadBalancer`, `ClusterIP`, `Headless`,
+`NodePort`, and `None`; the Topology and NodeProfile schemas MUST reject the removed
+`disableExpose` field.
 
 #### Scenario: Disable exposure
 
@@ -28,9 +29,9 @@ and `None`; the Topology and NodeProfile schemas MUST reject the removed `disabl
 The system SHALL render `LoadBalancer` as a Kubernetes `LoadBalancer` Service, `ClusterIP` as an
 ordinary Kubernetes `ClusterIP` Service, `Headless` as a Kubernetes `ClusterIP` Service whose
 `clusterIP` is `None`, and `NodePort` as a Kubernetes `NodePort` Service whose ports never pin a
-`nodePort`, so the API server allocates each from its configured node port range. When no explicit NodeProfile exposure mode is available, the system SHALL
-use the built-in `LoadBalancer` default; global Config SHALL NOT be presented as an exposure-mode
-configuration source.
+`nodePort`, so the API server allocates each from its configured node port range. When no explicit
+NodeProfile exposure mode is available, the system SHALL use the built-in `LoadBalancer` default;
+global Config SHALL NOT be presented as an exposure-mode configuration source.
 
 #### Scenario: Use the built-in default
 
@@ -107,6 +108,42 @@ SHALL delete an owned expose Service when the mode changes to `None`.
 - **WHEN** a Node with an owned expose Service changes to `exposeType: None`
 - **THEN** the system deletes that expose Service without deleting its fabric or alias Services
 
+### Requirement: Exposure allocation status matches the effective mode
+
+Reconciliation SHALL preserve API-server-allocated node ports across ordinary NodePort and
+LoadBalancer Service updates. `status.exposedPorts.loadBalancerAddress` SHALL be reported only for
+a LoadBalancer expose Service and MUST NOT retain an old address after a mode change.
+
+#### Scenario: Keep the allocated node port
+
+- **WHEN** an existing NodePort expose Service is reconciled without changing its port name or
+  transport
+- **THEN** its API-server-allocated `nodePort` is preserved
+
+#### Scenario: Change from LoadBalancer to NodePort
+
+- **WHEN** a Node's LoadBalancer expose Service changes to `exposeType: NodePort`
+- **THEN** the Node's `loadBalancerAddress` is cleared and its node ports remain allocated
+
+### Requirement: Documentation explains the shared node-port budget
+
+NodePort documentation SHALL cover discovering and connecting to the allocated port rather than
+the device's natural port. It SHALL distinguish NodePort and node-port-allocating LoadBalancer
+Services from ClusterIP and Headless Services in the shared-range budget, and explain how to trim
+ports when the range is insufficient.
+
+#### Scenario: Connect using the allocated port
+
+- **WHEN** a user needs to reach a Node using `exposeType: NodePort`
+- **THEN** the documentation explains how to map the device's destination port to the allocated
+  `nodePort` on its expose Service
+
+#### Scenario: Budget a large topology
+
+- **WHEN** a user evaluates the node-port capacity needed by a topology
+- **THEN** the documentation distinguishes the Service types that consume node ports and explains
+  how to reduce consumption with `disableAutoExpose` and explicit ports
+
 ### Requirement: LoadBalancer expose Services can request the realized management address
 
 When a Node's effective exposure policy enables `useNodeMgmtIpv4Address` or
@@ -164,10 +201,15 @@ address, the Service MUST NOT request a LoadBalancer address. Expose types other
 
 ### Requirement: User documentation describes the effective exposure contract
 
-The user documentation SHALL describe all accepted exposure modes, the built-in default, the
-Topology and direct NodeProfile configuration paths, the distinction between expose and internal
-Service roles, and the breaking manifest migration from `disableExpose: true` to
-`exposeType: None`.
+The guide MUST document all exposure modes together in its Service Types section, including the
+default and configuration paths. Other sections MUST link there rather than duplicate a mode's
+full description. The guide also retains the expose/internal distinction and the `disableExpose`
+migration.
+
+#### Scenario: Compare the exposure modes
+
+- **WHEN** a user reads the service-exposure guide to choose an exposure mode
+- **THEN** the Service Types section lists all accepted values and describes their connectivity
 
 #### Scenario: Configure direct resources from documentation
 

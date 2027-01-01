@@ -1345,7 +1345,7 @@
                                         "type": "boolean"
                                     },
                                     "exposeType": {
-                                        "description": "ExposeType configures the Service type used for exposing Nodes. NodePort publishes each port\non the cluster nodes at a port the API server allocates from its node port range, with no\nload balancer involved.",
+                                        "description": "ExposeType configures the Service type used for exposing Nodes.",
                                         "enum": [
                                             "None",
                                             "ClusterIP",

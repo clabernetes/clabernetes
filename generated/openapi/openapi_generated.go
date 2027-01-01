@@ -2726,7 +2726,7 @@ func schema_clabernetes_clabernetes_apis_v1alpha1_NodeProfileExpose(
 					},
 					"exposeType": {
 						SchemaProps: spec.SchemaProps{
-							Description: "ExposeType configures the Service type used for exposing Nodes. NodePort publishes each port on the cluster nodes at a port the API server allocates from its node port range, with no load balancer involved.",
+							Description: "ExposeType configures the Service type used for exposing Nodes.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
