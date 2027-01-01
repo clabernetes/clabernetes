@@ -12,15 +12,15 @@ import (
 	clabtypes "github.com/srl-labs/containerlab/types"
 )
 
-// pinnedContainerlabVersion is the containerlab release the vocabulary below was taken from. It
+// containerlabVersion is the containerlab release the vocabulary below was taken from. It
 // must track the github.com/srl-labs/containerlab module version pinned in go.mod.
-const pinnedContainerlabVersion = "v0.84.0"
+const containerlabVersion = "v0.84.0"
 
 // pinnedContainerlabVocabulary is the yaml vocabulary of the pinned containerlab's node
 // definition and its sub objects, keyed by the type name clabernetes uses for the same object.
 //
 // To refresh it when bumping containerlab, re-read the yaml struct tags of the corresponding
-// types in the new release and update both this map and pinnedContainerlabVersion:
+// types in the new release and update both this map and containerlabVersion:
 //
 //	types/node_definition.go -> NodeDefinition
 //	types/types.go           -> ConfigDispatcher, DNSConfig, CertificateConfig,
@@ -185,7 +185,7 @@ func TestNodeVocabularyIsContainerlabSubset(t *testing.T) {
 				"type %q is rendered into containerlab topologies but is not in the containerlab"+
 					" %s vocabulary snapshot",
 				typeName,
-				pinnedContainerlabVersion,
+				containerlabVersion,
 			)
 
 			continue
@@ -207,7 +207,7 @@ func TestNodeVocabularyIsContainerlabSubset(t *testing.T) {
 						" parse a topology using it",
 					typeName,
 					tag,
-					pinnedContainerlabVersion,
+					containerlabVersion,
 				)
 			}
 		}
@@ -257,7 +257,7 @@ func TestPinnedVocabularyMatchesContainerlab(t *testing.T) {
 					"%s vocabulary snapshot = %v, containerlab %s fields = %v",
 					typeName,
 					snapshotTags,
-					pinnedContainerlabVersion,
+					containerlabVersion,
 					moduleTags,
 				)
 			}
