@@ -21,7 +21,7 @@ cover resource requests, scheduling, persistence, and file mounting.
 ## Service exposure
 
 [Exposure examples](https://github.com/clabernetes/clabernetes/tree/main/examples/expose) show
-ClusterIP, Headless, disabled auto-expose, and fully disabled exposure modes.
+ClusterIP, Headless, NodePort, disabled auto-expose, and fully disabled exposure modes.
 
 ## Advanced labs
 

@@ -629,7 +629,10 @@ func (r *Reconciler) reconcileRenderedExposeService(
 
 	var loadBalancerAddress string
 
-	if len(existing.Status.LoadBalancer.Ingress) > 0 {
+	// Only a LoadBalancer Service has an address to report; the old one must not outlive a switch
+	// to another type (its ingress status is read before the update).
+	if rendered.Spec.Type == k8scorev1.ServiceTypeLoadBalancer &&
+		len(existing.Status.LoadBalancer.Ingress) > 0 {
 		loadBalancerAddress = existing.Status.LoadBalancer.Ingress[0].IP
 	}
 

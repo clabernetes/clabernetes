@@ -336,6 +336,7 @@ func TestRenderDirectExposeServiceTypes(t *testing.T) {
 			serviceType: k8scorev1.ServiceTypeClusterIP,
 			headless:    true,
 		},
+		{name: "node port", exposeType: "NodePort", serviceType: k8scorev1.ServiceTypeNodePort},
 		{name: "none", exposeType: "None", nilService: true},
 	}
 
@@ -371,6 +372,14 @@ func TestRenderDirectExposeServiceTypes(t *testing.T) {
 			// The node stays reachable while it reports not ready.
 			if !service.Spec.PublishNotReadyAddresses {
 				t.Fatalf("service does not publish a not-ready node: %#v", service.Spec)
+			}
+
+			// No port number is ever requested for the node: the API server allocates a NodePort
+			// from its own configured range, so a Service can only land inside it.
+			for _, port := range service.Spec.Ports {
+				if port.NodePort != 0 {
+					t.Fatalf("service pins node port %d: %#v", port.NodePort, port)
+				}
 			}
 		})
 	}
@@ -553,6 +562,78 @@ func TestReconcileExposeServiceFollowsRealizedManagementAddress(t *testing.T) {
 	}
 	if actual.Spec.LoadBalancerIP != "10.20.30.91" {
 		t.Fatalf("reconciled loadBalancerIP = %q, want 10.20.30.91", actual.Spec.LoadBalancerIP)
+	}
+}
+
+func TestReconcileExposeServiceReportsNoAddressAfterSwitchToNodePort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		renderedTyp k8scorev1.ServiceType
+		wantAddress string
+	}{
+		{name: "node port", renderedTyp: k8scorev1.ServiceTypeNodePort, wantAddress: ""},
+		{name: "cluster ip", renderedTyp: k8scorev1.ServiceTypeClusterIP, wantAddress: ""},
+		{
+			name:        "load balancer",
+			renderedTyp: k8scorev1.ServiceTypeLoadBalancer,
+			wantAddress: "192.0.2.10",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			node := nodeReconcileTestNode()
+			exposedPorts := &clabernetesapisv1alpha1.NodeExposedPorts{
+				Ports: []clabernetesapisv1alpha1.NodeExposedPort{{
+					DestinationPort: 22,
+					ExposePort:      22,
+					Protocol:        string(k8scorev1.ProtocolTCP),
+				}},
+			}
+			serviceReconciler := NewServiceReconciler(
+				&claberneteslogging.FakeInstance{},
+				clabernetesconfig.GetFakeManager,
+			)
+
+			// The Node's expose Service was a LoadBalancer that already has an ingress address.
+			existing := serviceReconciler.RenderExposeService(
+				node, node.GetName(), &ResolvedProfile{}, exposedPorts, nil,
+			)
+			existing.Spec.Type = k8scorev1.ServiceTypeLoadBalancer
+			existing.OwnerReferences = []metav1.OwnerReference{{UID: node.GetUID()}}
+			existing.Status.LoadBalancer.Ingress = []k8scorev1.LoadBalancerIngress{
+				{IP: "192.0.2.10"},
+			}
+
+			client := ctrlruntimefake.NewClientBuilder().
+				WithScheme(nodeReconcileTestScheme(t)).
+				WithObjects(node, existing).
+				Build()
+			reconciler := &Reconciler{
+				Log:               &claberneteslogging.FakeInstance{},
+				Client:            client,
+				ServiceReconciler: serviceReconciler,
+			}
+
+			rendered := serviceReconciler.RenderExposeService(
+				node, node.GetName(), &ResolvedProfile{}, exposedPorts, nil,
+			)
+			rendered.Spec.Type = test.renderedTyp
+
+			address, err := reconciler.reconcileRenderedExposeService(ctx, node, rendered)
+			if err != nil {
+				t.Fatalf("reconciling expose Service: %s", err)
+			}
+
+			if address != test.wantAddress {
+				t.Fatalf("returned address = %q, want %q", address, test.wantAddress)
+			}
+		})
 	}
 }
 
