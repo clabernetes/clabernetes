@@ -606,7 +606,7 @@ func (n *syntheticImportedNode) PreDeploy(
 	}
 
 	if n.Config().NodeType == "certificate-test" {
-		certificate, err := n.LoadOrGenerateCertificate(params.Cert, params.TopologyName)
+		certificate, err := n.LoadOrGenerateCertificate(ctx, params.Cert, params.TopologyName)
 		if err != nil {
 			return err
 		}
@@ -637,6 +637,7 @@ func (n *syntheticImportedNode) PreDeploy(
 
 	if n.Config().NodeType == "config-vars-test" {
 		return n.GenerateConfig(
+			ctx,
 			filepath.Join(n.Config().LabDir, "generated", "rendered.conf"),
 			string(content),
 		)

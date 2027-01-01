@@ -52,6 +52,10 @@ data:
       requests:
         cpu: "4"
         memory: 9Gi
+    bngblaster:
+      requests:
+        cpu: "1"
+        memory: 1Gi
     c8000:
       requests:
         cpu: "4"
@@ -280,6 +284,10 @@ data:
       requests:
         cpu: 250m
         memory: 512Mi
+    rtbrick_bngblaster:
+      requests:
+        cpu: "1"
+        memory: 1Gi
     sonic-vm:
       requests:
         cpu: "2"

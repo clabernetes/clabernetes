@@ -695,8 +695,8 @@ func validPlan(inputDigest string) clabernetesinternaldeviceplan.Plan {
 func testCompatibility() clabernetesinternaldeviceplan.Compatibility {
 	return clabernetesinternaldeviceplan.Compatibility{
 		ContainerlabModule:  "github.com/srl-labs/containerlab",
-		ContainerlabVersion: "v0.83.0",
-		RegistryDigest:      "sha256:e93a86a821a7e6704432c52f0eb4dcc35443a18b7857cca3137b86750caafc3c",
+		ContainerlabVersion: "v0.84.0",
+		RegistryDigest:      "sha256:9b65c63c9ddeb5438b95588c227358b6ac20419a8ce572b5ec11887e55edb76a",
 		PlanSchemaVersion:   clabernetesinternaldeviceplan.SchemaVersion,
 	}
 }
