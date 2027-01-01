@@ -367,6 +367,39 @@ spec:
 - Does not remove fabric or alias Services
 - Re-enable exposure by selecting `LoadBalancer`, `ClusterIP`, or `Headless`
 
+## NodePort exhaustion
+
+A `LoadBalancer` expose Service allocates one cluster-wide NodePort per exposed port, and so does a
+`NodePort` Service. A multi-port node kind allocates tens of them: a VM-backed image that exposes
+about 114 ports needs 114 NodePorts of the default 2768. A 38-node topology of such nodes therefore
+needs about 4300 and cannot fit.
+
+When the range is full, the API server rejects the Service create and the Node reports
+`PlanApplied=False` with reason `ServiceApplyFailed` and the API error in the message:
+
+```bash
+kubectl describe node.c9s.run am3-leaf1 | grep -A2 PlanApplied
+# ... reconciling expose Service of Node "am3-leaf1": Internal error occurred: failed to
+# allocate a nodePort: range is full; the device Deployment was already applied, only its
+# Services could not be applied
+```
+
+The device workload is unaffected: it was applied before the Services and keeps running. Only the
+expose Service is missing, so the node is unreachable at its exposed address but still reachable
+inside the cluster.
+
+Free NodePorts by reducing what is exposed, rather than by shrinking the topology:
+
+- Set `exposeType: ClusterIP` or `Headless` on the affected profiles to stop allocating NodePorts
+  for nodes that do not need external access.
+- Set `disableAutoExpose: true` and list only the ports that must be reachable in `spec.ports`.
+- Split the lab across namespaces, or raise the cluster's NodePort range
+  (`--service-node-port-range`) if the host firewall allows it.
+
+The condition clears on its own once the Services can be created; the reason changes to
+`ServiceInvalid` instead when the API server rejects the rendered Service itself, which needs a
+spec change rather than free ports.
+
 ## Using Management IPs
 
 With `useNodeMgmtIpv4Address`, each node's LoadBalancer Service requests the node's management

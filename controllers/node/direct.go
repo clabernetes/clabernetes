@@ -146,7 +146,7 @@ func (r *Reconciler) reconcileDirect(
 	}
 	entropyResolution, err := r.EntropyReconciler.Resolve(ctx, node)
 	if err != nil {
-		return err
+		return wrapApplyError(node, applyKindSecret, "reconciling entropy Secret", err)
 	}
 
 	links := &clabernetesapisv1alpha1.LinkList{}
@@ -183,7 +183,7 @@ func (r *Reconciler) reconcileDirect(
 			node.GetNamespace(),
 			profile.Mgmt,
 		); err != nil {
-			return err
+			return wrapApplyError(node, applyKindConfigMap, "reconciling peer directory", err)
 		}
 	}
 	baseRequest := PlanInputCompileRequest{
@@ -305,7 +305,7 @@ func (r *Reconciler) reconcileDirect(
 		planningResult.Certificates,
 	)
 	if err != nil {
-		return err
+		return wrapApplyError(node, applyKindSecret, "reconciling certificate Secret", err)
 	}
 	if !reflect.DeepEqual(planInput.Certificates, certificateResolution.Inputs) ||
 		planningResult.CertificateSecret != certificateResolution.SecretName {
@@ -369,7 +369,7 @@ func (r *Reconciler) reconcileDirect(
 		nodesByName,
 	)
 	if err != nil {
-		return err
+		return wrapApplyError(node, applyKindSecret, "reconciling probe Secret", err)
 	}
 	// The planner finalized these artifacts before it saw any probe credentials. A password
 	// that also appears in them (for example, Cumulus VX's package default) is not a probe
@@ -385,7 +385,7 @@ func (r *Reconciler) reconcileDirect(
 		profile,
 	)
 	if err != nil {
-		return err
+		return wrapApplyError(node, applyKindClaim, "reconciling persistent volume claim", err)
 	}
 	directExposedPorts, err := compileDirectExposedPorts(
 		*planningResult.Plan,
@@ -497,7 +497,9 @@ func (r *Reconciler) reconcileDirect(
 			connectivityRevision,
 		)
 		if err != nil {
-			return err
+			return wrapApplyError(
+				node, applyKindConfigMap, "reconciling connectivity revision ConfigMap", err,
+			)
 		}
 		if linkLifecycleMode == clabernetesinternaldeviceplan.LinkApplyLive {
 			connectivityLifecycleAction := directConnectivityLifecycleAction{
@@ -512,7 +514,9 @@ func (r *Reconciler) reconcileDirect(
 					connectivityLifecycleAction,
 				)
 			if err != nil {
-				return err
+				return wrapApplyError(
+					node, applyKindConfigMap, "recording connectivity lifecycle action", err,
+				)
 			}
 		} else {
 			connectivityLifecycleAction := directConnectivityLifecycleActionFrom(
@@ -542,14 +546,18 @@ func (r *Reconciler) reconcileDirect(
 			connectivityRevision,
 		)
 		if err != nil {
-			return err
+			return wrapApplyError(
+				node, applyKindConfigMap, "reconciling connectivity revision ConfigMap", err,
+			)
 		}
 		planConfigMap, _, planErr := r.PlanConfigMapReconciler.Ensure(ctx, node, PlanArtifact{
 			Plan: canonicalPlan, NormalizedInputs: canonicalInput,
 			SensitiveValues: sensitiveValues,
 		})
 		if planErr != nil {
-			return planErr
+			return wrapApplyError(
+				node, applyKindConfigMap, "reconciling plan ConfigMap", planErr,
+			)
 		}
 		renderOptions.PlanConfigMapName = planConfigMap.GetName()
 		renderOptions.InputConfigMapName = planningResult.InputConfigMapName
@@ -587,14 +595,14 @@ func (r *Reconciler) reconcileDirect(
 			member,
 			node.GetName(),
 		); serviceErr != nil {
-			return newServiceApplyError("reconciling fabric Service", member, serviceErr)
+			return wrapServiceApplyError(member, "reconciling fabric Service", serviceErr)
 		}
 		if serviceErr := r.reconcileDirectAliasServices(
 			ctx,
 			member,
 			node.GetName(),
 		); serviceErr != nil {
-			return newServiceApplyError("reconciling alias Services", member, serviceErr)
+			return wrapServiceApplyError(member, "reconciling alias Services", serviceErr)
 		}
 		renderedService := r.ServiceReconciler.RenderDirectExposeService(
 			member,
@@ -609,7 +617,7 @@ func (r *Reconciler) reconcileDirect(
 			renderedService,
 		)
 		if serviceErr != nil {
-			return newServiceApplyError("reconciling expose Service", member, serviceErr)
+			return wrapServiceApplyError(member, "reconciling expose Service", serviceErr)
 		}
 		if directExposedPorts[memberName] != nil {
 			directExposedPorts[memberName].LoadBalancerAddress = loadBalancerAddress
@@ -1713,8 +1721,9 @@ func (r *Reconciler) reconcileDirectDeployment(
 	err := r.Client.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(rendered), existing)
 	if apimachineryerrors.IsNotFound(err) {
 		if err = r.Client.Create(ctx, rendered); err != nil {
-			return nil, &deploymentApplyError{
-				operation: "creating direct device Deployment", cause: err,
+			return nil, &applyError{
+				kind: applyKindDeployment, operation: "creating direct device Deployment",
+				cause: err,
 			}
 		}
 
@@ -1734,54 +1743,80 @@ func (r *Reconciler) reconcileDirectDeployment(
 	}
 	rendered.SetResourceVersion(existing.GetResourceVersion())
 	if err = r.Client.Update(ctx, rendered); err != nil {
-		return nil, &deploymentApplyError{
-			operation: "updating direct device Deployment", cause: err,
+		return nil, &applyError{
+			kind: applyKindDeployment, operation: "updating direct device Deployment", cause: err,
 		}
 	}
 
 	return rendered, nil
 }
 
-// deploymentApplyError marks a failure to apply the rendered device Deployment to the cluster,
-// so the reconciler can surface it on the Node status instead of only in the manager log.
-type deploymentApplyError struct {
+// The object kinds whose apply failures are reported on the Node status. The diagnostic derives
+// its reason from them as <kind>ApplyFailed / <kind>Invalid.
+const (
+	applyKindDeployment = "Deployment"
+	applyKindService    = "Service"
+	applyKindConfigMap  = "ConfigMap"
+	applyKindSecret     = "Secret"
+	applyKindClaim      = "PersistentVolumeClaim"
+)
+
+// applyError marks a failure to write one of a Node's objects to the cluster, so the reconciler
+// can surface it on the Node status instead of only in the manager log. Without it the Node keeps
+// whatever condition an earlier reconcile left, e.g. a stale PlanMissingInput, while its workload
+// already runs -- for example when the cluster has no NodePort left for a LoadBalancer expose
+// Service.
+//
+// kind is the Kubernetes Kind of the object that could not be applied; the diagnostic derives its
+// reason from it (<kind>Invalid / <kind>ApplyFailed).
+type applyError struct {
+	kind      string
 	operation string
 	cause     error
 }
 
-func (e *deploymentApplyError) Error() string {
-	return e.operation + ": " + e.cause.Error()
-}
-
-func (e *deploymentApplyError) Unwrap() error {
-	return e.cause
-}
-
-// serviceApplyError marks a failure to create or update one of a Node's Services (fabric, alias,
-// or expose), so the reconciler can surface it on the Node status instead of only in the manager
-// log. Without it the Node keeps whatever condition an earlier reconcile left, e.g. a stale
-// PlanMissingInput, while its workload already runs -- for example when the cluster has no
-// NodePort left for a LoadBalancer expose Service.
-type serviceApplyError struct {
-	operation string
-	cause     error
-}
-
-func newServiceApplyError(
-	operation string,
+// wrapApplyError marks a failure to apply one of a Node's objects. It returns nil for a nil cause
+// so call sites stay one-liners.
+//
+// An error that is already an *applyError pass-through: the inner wrap names the object and its
+// kind more precisely than an enclosing per-group operation would, and re-wrapping would repeat
+// the Node name in the status message.
+func wrapApplyError(
 	node *clabernetesapisv1alpha1.Node,
+	kind,
+	operation string,
 	cause error,
-) *serviceApplyError {
-	return &serviceApplyError{
-		operation: fmt.Sprintf("%s of Node %q", operation, node.GetName()), cause: cause,
+) error {
+	if cause == nil {
+		return nil
+	}
+
+	if applied, ok := errors.AsType[*applyError](cause); ok {
+		return applied
+	}
+
+	return &applyError{
+		kind:      kind,
+		operation: fmt.Sprintf("%s of Node %q", operation, node.GetName()),
+		cause:     cause,
 	}
 }
 
-func (e *serviceApplyError) Error() string {
+// wrapServiceApplyError marks a failure to create or update one of a Node's Services (fabric,
+// alias, or expose).
+func wrapServiceApplyError(
+	node *clabernetesapisv1alpha1.Node,
+	operation string,
+	cause error,
+) error {
+	return wrapApplyError(node, applyKindService, operation, cause)
+}
+
+func (e *applyError) Error() string {
 	return e.operation + ": " + e.cause.Error()
 }
 
-func (e *serviceApplyError) Unwrap() error {
+func (e *applyError) Unwrap() error {
 	return e.cause
 }
 
