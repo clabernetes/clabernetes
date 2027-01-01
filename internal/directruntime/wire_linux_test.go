@@ -52,6 +52,7 @@ func TestFabricWirePumpInIsolatedNamespace(t *testing.T) {
 		testWireSurvivesMalformedDatagrams(t, harness)
 		testWireRejectsStaleGenerations(t, harness)
 		testWireCarrierPropagation(t, harness)
+		testWireReceiveBufferBeatsUnprivilegedRequest(t, harness)
 		testWireHeartbeatTimeout(t, harness)
 	})
 }
@@ -739,4 +740,209 @@ func testWireHeartbeatTimeout(t *testing.T, h *wireTestHarness) {
 			return !wireTestLinkOperUp(t, "devB")
 		},
 	)
+}
+
+func TestFabricWireCaptureReceiveBufferHoldsBursts(t *testing.T) {
+	requireFabricWireBufferForce(t)
+
+	// One delivered burst is what overflows the default 208 KiB buffer: four capture entries per
+	// datagram (leg transmit plus a loopback echo) against a queue that must hold them all.
+	const burst = 400
+
+	fd := openWireTestPacketSocket(t, "lo")
+	defer func() { _ = unix.Close(fd) }()
+
+	openFabricWireCaptureBurst(t, burst)
+
+	// The read resets the counters, so this covers exactly the burst above. Anything the kernel
+	// discarded here is a frame the wire never saw.
+	stats, err := unix.GetsockoptTpacketStats(fd, unix.SOL_PACKET, unix.PACKET_STATISTICS)
+	if err != nil {
+		t.Fatalf("reading capture packet statistics: %v", err)
+	}
+
+	if stats.Drops != 0 {
+		t.Fatalf(
+			"capture socket dropped %d of the %d queued frames of one %d-datagram burst",
+			stats.Drops,
+			stats.Packets,
+			burst,
+		)
+	}
+
+	if stats.Packets < burst {
+		t.Fatalf("capture socket queued %d frames, want at least the %d sent", stats.Packets, burst)
+	}
+}
+
+// testWireReceiveBufferBeatsUnprivilegedRequest proves every wire receive socket asks for the
+// burst buffer, on both the shared UDP socket and each link's capture socket. The reference is
+// what the kernel hands a plain unprivileged request in this very environment, so the check
+// holds with and without CAP_NET_ADMIN: forcing must beat it, and falling back must at least
+// match it. Dropping the request entirely fails here in either environment.
+func testWireReceiveBufferBeatsUnprivilegedRequest(t *testing.T, harness *wireTestHarness) {
+	t.Helper()
+
+	reference := unprivilegedReceiveBufferRequest(t)
+
+	capture := openWireTestPacketSocket(t, "devA")
+	defer func() { _ = unix.Close(capture) }()
+
+	for _, socket := range []struct {
+		what string
+		fd   int
+	}{
+		{what: "capture", fd: capture},
+		{what: "shared UDP", fd: harness.wireA.udpFD},
+	} {
+		size, err := unix.GetsockoptInt(socket.fd, unix.SOL_SOCKET, unix.SO_RCVBUF)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if size < reference {
+			t.Fatalf(
+				"%s receive buffer is %d bytes, want at least the %d bytes a plain request "+
+					"yields here",
+				socket.what,
+				size,
+				reference,
+			)
+		}
+	}
+}
+
+// unprivilegedReceiveBufferRequest reports the receive buffer size this process gets from a
+// plain SO_RCVBUF request, which is the floor a wire socket must not fall below.
+func unprivilegedReceiveBufferRequest(t *testing.T) int {
+	t.Helper()
+
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+
+	if err = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, fabricWireSocketBuffer); err != nil {
+		t.Fatalf("requesting a plain receive buffer: %v", err)
+	}
+
+	size, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return size
+}
+
+// requireFabricWireBufferForce skips when the kernel will not let this process grow a socket
+// receive buffer past net.core.rmem_max, which needs CAP_NET_ADMIN rather than merely a root
+// uid: an unprivileged user namespace grants netns capabilities but still refuses the force.
+// Probing the option is the only reliable test, so the buffer tests use it instead of euid.
+func requireFabricWireBufferForce(t *testing.T) {
+	t.Helper()
+
+	probe, err := unix.Socket(
+		unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0,
+	)
+	if err != nil {
+		t.Fatalf("opening a buffer probe socket: %v", err)
+	}
+	defer func() { _ = unix.Close(probe) }()
+
+	if err = unix.SetsockoptInt(
+		probe, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, fabricWireSocketBuffer,
+	); err != nil {
+		t.Skipf(
+			"this environment refuses SO_RCVBUFFORCE (no CAP_NET_ADMIN), so the buffer is "+
+				"clamped to net.core.rmem_max and cannot be proven here: %v",
+			err,
+		)
+	}
+}
+
+// TestFabricWireCaptureLostJoinsDropReporting proves a capture-queue loss reaches the periodic
+// drop diagnostic as its own cause, so a receive buffer the kernel clamped down instead of
+// honoring cannot hide behind a healthy-looking wire.
+func TestFabricWireCaptureLostJoinsDropReporting(t *testing.T) {
+	// A small socket makes the loss deterministic without a multi-megabyte burst.
+	const (
+		burst        = 400
+		captureLimit = 16 << 10
+	)
+
+	fd, err := openFabricWireCaptureLoopback(t)
+	if err != nil {
+		t.Skipf("this environment cannot open a capture socket: %v", err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+
+	// The wire socket normally gets 4 MiB; shrink it so one burst overflows on any host.
+	if err = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, captureLimit); err != nil {
+		t.Fatal(err)
+	}
+
+	link := &fabricWireLink{linkID: 7, packetFD: fd}
+	wire := &fabricWire{links: map[uint32]*fabricWireLink{link.linkID: link}}
+
+	openFabricWireCaptureBurst(t, burst)
+
+	wire.absorbCaptureLost(link, fd)
+
+	if link.counters.dropCaptureLost == 0 {
+		t.Fatal("capture losses were not counted from PACKET_STATISTICS")
+	}
+
+	// The read resets the kernel counters, so a second read without new traffic adds nothing.
+	before := link.counters.dropCaptureLost
+	wire.absorbCaptureLost(link, fd)
+
+	if link.counters.dropCaptureLost != before {
+		t.Fatalf(
+			"a second statistics read without new losses changed the counter from %d to %d",
+			before,
+			link.counters.dropCaptureLost,
+		)
+	}
+}
+
+// openFabricWireCaptureBurst sends count datagrams to loopback so they queue on a capture
+// socket bound to it before anything drains the socket.
+func openFabricWireCaptureBurst(t *testing.T, count int) {
+	t.Helper()
+
+	sender, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Close(sender) }()
+
+	destination := &unix.SockaddrInet4{Port: 9, Addr: [4]byte{127, 0, 0, 1}}
+	payload := make([]byte, 1000)
+
+	for index := range count {
+		payload[0], payload[1] = byte(index>>8), byte(index)
+
+		if err = unix.Sendto(sender, payload, 0, destination); err != nil {
+			t.Fatalf("sending burst datagram %d: %v", index, err)
+		}
+	}
+}
+
+// openFabricWireCaptureLoopback opens a capture socket on loopback, bringing it up first
+// because a fresh network namespace starts with it down. A kernel refusal is returned so a
+// caller without CAP_NET_RAW or CAP_NET_ADMIN in this namespace can skip rather than fail.
+func openFabricWireCaptureLoopback(t *testing.T) (int, error) {
+	t.Helper()
+
+	loopback, err := netlink.LinkByName("lo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = netlink.LinkSetUp(loopback); err != nil {
+		return -1, err
+	}
+
+	return openFabricWireCapture(loopback.Attrs().Index)
 }

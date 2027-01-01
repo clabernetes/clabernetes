@@ -25,8 +25,10 @@ const (
 	// fabricWirePollInterval bounds how long a nonblocking receive loop sleeps before it
 	// rechecks shutdown; it never delays delivery of available datagrams.
 	fabricWirePollInterval = 100 * time.Millisecond
-	// fabricWireSocketBuffer is requested for the shared UDP socket in both directions so
-	// bursts of fragmented jumbo frames ride kernel queues instead of dropping early.
+	// fabricWireSocketBuffer is requested for the shared UDP socket in both directions and for
+	// every link's capture socket, so both the fragments a peer delivers and the frames a
+	// device emits between drains ride kernel queues instead of dropping early. Each of the
+	// two consumers owns one buffer of this size per direction.
 	fabricWireSocketBuffer = 4 << 20
 	// fabricWireReceiveBatchSize bounds one recvmmsg batch on the shared UDP socket.
 	fabricWireReceiveBatchSize = 16
@@ -80,6 +82,10 @@ type fabricWireLinkCounters struct {
 	dropUnresolvedPeer  uint64
 	dropSendFull        uint64
 	dropInject          uint64
+	// dropCaptureLost counts frames the kernel discarded from this link's capture socket
+	// because the receive queue was full. It is the one cause that surfaces a receive buffer
+	// clamped to net.core.rmem_max, which the wire otherwise cannot report.
+	dropCaptureLost uint64
 }
 
 type fabricWireLink struct {
@@ -193,9 +199,7 @@ func newFabricWire(config fabricWireConfig) (*fabricWire, error) {
 		return nil, fmt.Errorf("opening fabric wire socket: %w", err)
 	}
 
-	// Buffer growth is best effort: the kernel caps unprivileged requests, and the wire works
-	// at default sizes with a higher burst-drop rate.
-	_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, fabricWireSocketBuffer)
+	forceFabricWireReceiveBuffer(fd)
 	_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_SNDBUF, fabricWireSocketBuffer)
 
 	if err = unix.Bind(fd, &unix.SockaddrInet4{
@@ -403,6 +407,20 @@ func (w *fabricWire) sessionReferencedLocked(remote netip.Addr) bool {
 	return false
 }
 
+// forceFabricWireReceiveBuffer requests the wire's burst receive buffer on one socket. The
+// force needs CAP_NET_ADMIN; where the capability is missing the unprivileged request is
+// clamped to net.core.rmem_max instead, and the socket keeps working with a higher
+// burst-drop rate. Buffer growth is best effort either way, exactly like the send side.
+func forceFabricWireReceiveBuffer(fd int) {
+	if unix.SetsockoptInt(
+		fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, fabricWireSocketBuffer,
+	) == nil {
+		return
+	}
+
+	_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, fabricWireSocketBuffer)
+}
+
 // openFabricWireCapture opens the AF_PACKET socket carrying one link's frames in both
 // directions: reads observe every frame the device sends into its leg, and writes inject
 // reassembled peer frames back out of the sidecar leg.
@@ -435,6 +453,11 @@ func openFabricWireCapture(legIndex int) (int, error) {
 
 		return -1, fmt.Errorf("enabling fabric wire capture VLAN auxdata: %w", err)
 	}
+
+	// A device hands its leg a whole window of frames between drains, which overflows the
+	// default receive buffer and loses frames on an otherwise idle wire: the 208 KiB default
+	// is roughly 1.5 ms of a gigabit stream.
+	forceFabricWireReceiveBuffer(fd)
 
 	return fd, nil
 }
@@ -491,11 +514,21 @@ func (w *fabricWire) captureLoop(link *fabricWireLink, packetFD int, stop <-chan
 	buffer := make([]byte, fabricWireMaximumFrameSize+1+vlanTagSize)
 	oob := make([]byte, unix.CmsgSpace(int(unsafe.Sizeof(unix.TpacketAuxdata{}))))
 
+	// Only this pump reads PACKET_STATISTICS: the socket is this goroutine's to close, so the
+	// read can never land on a descriptor the kernel already handed to someone else.
+	lastCaptureRead := time.Now()
+
 	for {
 		select {
 		case <-stop:
 			return
 		default:
+		}
+
+		if now := time.Now(); now.Sub(lastCaptureRead) >= fabricWireCountersInterval {
+			lastCaptureRead = now
+
+			w.absorbCaptureLost(link, packetFD)
 		}
 
 		n, oobn, _, from, err := unix.Recvmsg(
@@ -1149,7 +1182,8 @@ func (w *fabricWire) reportCounters() {
 			(current.dropForeignSource - previous.dropForeignSource) +
 			(current.dropUnresolvedPeer - previous.dropUnresolvedPeer) +
 			(current.dropSendFull - previous.dropSendFull) +
-			(current.dropInject - previous.dropInject)
+			(current.dropInject - previous.dropInject) +
+			(current.dropCaptureLost - previous.dropCaptureLost)
 		if drops == 0 {
 			continue
 		}
@@ -1160,7 +1194,8 @@ func (w *fabricWire) reportCounters() {
 			os.Stderr,
 			"connectivity: wire link %d dropped %d in %s: expiry=%d cap=%d geometry=%d "+
 				"oversize=%d stale-generation=%d foreign-source=%d unresolved-peer=%d "+
-				"send-full=%d inject=%d (tx %d/%d rx %d/%d frames/fragments total)\n",
+				"send-full=%d inject=%d capture-queue=%d (tx %d/%d rx %d/%d frames/fragments "+
+				"total)\n",
 			link.linkID,
 			drops,
 			fabricWireCountersInterval,
@@ -1173,6 +1208,7 @@ func (w *fabricWire) reportCounters() {
 			current.dropUnresolvedPeer-previous.dropUnresolvedPeer,
 			current.dropSendFull-previous.dropSendFull,
 			current.dropInject-previous.dropInject,
+			current.dropCaptureLost-previous.dropCaptureLost,
 			current.txFrames,
 			current.txFragments,
 			current.rxFrames,
@@ -1183,6 +1219,22 @@ func (w *fabricWire) reportCounters() {
 
 func (w *fabricWire) noteWiref(format string, values ...any) {
 	fmt.Fprintf(os.Stderr, "connectivity: wire "+format+"\n", values...)
+}
+
+// absorbCaptureLost folds the frames the kernel discarded from one link's capture socket into
+// its counters. PACKET_STATISTICS reads reset both counters, so each report owns exactly one
+// interval of losses. Only the link's capture pump calls this, with the descriptor it owns.
+func (w *fabricWire) absorbCaptureLost(link *fabricWireLink, packetFD int) {
+	stats, err := unix.GetsockoptTpacketStats(
+		packetFD, unix.SOL_PACKET, unix.PACKET_STATISTICS,
+	)
+	if err != nil || stats.Drops == 0 {
+		return
+	}
+
+	w.mu.Lock()
+	link.counters.dropCaptureLost += uint64(stats.Drops)
+	w.mu.Unlock()
 }
 
 func fabricWireStateWord(up bool) string {

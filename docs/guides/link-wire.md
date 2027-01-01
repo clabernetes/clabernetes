@@ -75,11 +75,18 @@ link 4 extra bytes of MTU when full-size payloads must carry two tags.
 
 The connectivity sidecar logs wire events: carrier transitions, peer sessions, and periodic
 per-link drop counters classified by cause (reassembly expiry, memory cap, stale peer
-generation, oversize, send-queue full):
+generation, oversize, send-queue full, injection failure, and frames lost by the kernel because
+a link's capture receive queue was full):
 
 ```
 kubectl logs <device pod> -c clabwire
 ```
+
+The wire asks the kernel for a 4 MiB receive buffer on both the shared UDP socket and each
+link's capture socket. Growing past the host's `net.core.rmem_max` needs `CAP_NET_ADMIN`; the
+`clabwire` sidecar runs privileged, so that holds in a normal install. Where the capability is
+withheld by a policy or admission webhook, the request is clamped instead and `capture-queue`
+and `send-full` drops in the log above are where that shows up.
 
 Links inside one Pod (same-Pod, loopback) and host links are plain kernel interfaces and do not
 use the wire; their carrier and loss behavior is native Linux behavior.
