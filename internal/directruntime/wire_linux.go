@@ -10,13 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"runtime"
 	"sync"
 	"time"
 	"unsafe"
 
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -160,6 +160,8 @@ type fabricWire struct {
 	stop    chan struct{}
 	closed  bool
 	workers sync.WaitGroup
+
+	stopObserving func()
 }
 
 // newFabricWireGeneration identifies this process instance on the wire. The high half orders
@@ -227,6 +229,8 @@ func newFabricWire(config fabricWireConfig) (*fabricWire, error) {
 	go wire.tickLoop()
 	go wire.watchLinks()
 
+	wire.stopObserving = wire.observeCounters()
+
 	return wire, nil
 }
 
@@ -242,6 +246,11 @@ func (w *fabricWire) Close() error {
 	}
 
 	w.closed = true
+
+	if w.stopObserving != nil {
+		// outside the lock the callback takes
+		defer w.stopObserving()
+	}
 
 	close(w.stop)
 
@@ -1190,8 +1199,7 @@ func (w *fabricWire) reportCounters() {
 
 		link.reported = current
 
-		fmt.Fprintf(
-			os.Stderr,
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: wire link %d dropped %d in %s: expiry=%d cap=%d geometry=%d "+
 				"oversize=%d stale-generation=%d foreign-source=%d unresolved-peer=%d "+
 				"send-full=%d inject=%d capture-queue=%d (tx %d/%d rx %d/%d frames/fragments "+
@@ -1218,7 +1226,7 @@ func (w *fabricWire) reportCounters() {
 }
 
 func (w *fabricWire) noteWiref(format string, values ...any) {
-	fmt.Fprintf(os.Stderr, "connectivity: wire "+format+"\n", values...)
+	clabernetesinternaltelemetry.Infof("connectivity: wire "+format+"\n", values...)
 }
 
 // absorbCaptureLost folds the frames the kernel discarded from one link's capture socket into

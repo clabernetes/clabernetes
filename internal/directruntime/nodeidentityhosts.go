@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	clabernetesinternaldeviceplan "github.com/clabernetes/clabernetes/internal/deviceplan"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 )
 
 // nodeIdentityHostsMarker tags the hosts line carrying the Pod's own node identity, and
@@ -240,8 +241,7 @@ func assertOwnedHosts(
 // reportSkippedOwnedHosts notes a best-effort hosts rewrite failure on the container's own log
 // stream; the device still runs, resolving names the way the kubelet left them.
 func reportSkippedOwnedHosts(err error) {
-	fmt.Fprintf(
-		os.Stderr,
+	clabernetesinternaltelemetry.Warnf(
 		"c9s: owned hosts entries skipped, name resolution falls back to kubelet content: %v\n",
 		err,
 	)

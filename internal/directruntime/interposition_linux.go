@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -386,8 +387,7 @@ func preserveTransportInterface(
 			)
 		}
 
-		fmt.Fprintf(
-			os.Stderr,
+		clabernetesinternaltelemetry.Infof(
 			"connectivity: restored Pod address %s on preserved transport %s\n",
 			spec.PodAddress,
 			spec.TransportInterface,
@@ -464,8 +464,7 @@ func preserveTransportColdPass(
 
 		restoreErr := restoreTransportNeighbors(originalIndex, neighbors)
 		if restoreErr != nil {
-			fmt.Fprintf(
-				os.Stderr,
+			clabernetesinternaltelemetry.Infof(
 				"connectivity: re-installing transport neighbors after a failed pass: %v\n",
 				restoreErr,
 			)

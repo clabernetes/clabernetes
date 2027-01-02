@@ -17,20 +17,27 @@ import (
 	claberneteslogging "github.com/clabernetes/clabernetes/logging"
 	"github.com/prometheus/client_golang/prometheus"
 	prometheusbridge "go.opentelemetry.io/contrib/bridges/prometheus"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	otellog "go.opentelemetry.io/otel/log"
+	logglobal "go.opentelemetry.io/otel/log/global"
+	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 const (
 	signalLogs    = "LOGS"
 	signalMetrics = "METRICS"
+	signalTraces  = "TRACES"
 
 	protocolGRPC = "grpc"
 	protocolHTTP = "http/protobuf"
@@ -47,6 +54,7 @@ var errProtocol = errors.New("unsupported OTLP protocol")
 type Telemetry struct {
 	logs    *sdklog.LoggerProvider
 	metrics *sdkmetric.MeterProvider
+	traces  *sdktrace.TracerProvider
 	once    sync.Once
 }
 
@@ -59,7 +67,7 @@ func Start(
 ) (*Telemetry, error) {
 	t := &Telemetry{}
 
-	if !enabled(signalLogs) && !enabled(signalMetrics) {
+	if !enabled(signalLogs) && !enabled(signalMetrics) && !enabled(signalTraces) {
 		return t, nil
 	}
 
@@ -96,6 +104,22 @@ func Start(
 				sdklog.WithResource(res),
 				sdklog.WithProcessor(sdklog.NewBatchProcessor(exporter)),
 			)
+			logglobal.SetLoggerProvider(t.logs)
+		}
+	}
+
+	if enabled(signalTraces) {
+		exporter, err := traceExporter(ctx)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("traces: %w", err))
+		} else {
+			// the sampler is read from OTEL_TRACES_SAMPLER by the SDK
+			t.traces = sdktrace.NewTracerProvider(
+				sdktrace.WithResource(res),
+				sdktrace.WithBatcher(exporter),
+			)
+			otel.SetTracerProvider(t.traces)
+			otel.SetTextMapPropagator(propagation.TraceContext{})
 		}
 	}
 
@@ -104,15 +128,18 @@ func Start(
 		if err != nil {
 			errs = append(errs, fmt.Errorf("metrics: %w", err))
 		} else {
+			var options []sdkmetric.PeriodicReaderOption
+			if gatherer != nil {
+				options = append(options, sdkmetric.WithProducer(
+					prometheusbridge.NewMetricProducer(prometheusbridge.WithGatherer(gatherer)),
+				))
+			}
+
 			t.metrics = sdkmetric.NewMeterProvider(
 				sdkmetric.WithResource(res),
-				sdkmetric.WithReader(sdkmetric.NewPeriodicReader(
-					exporter,
-					sdkmetric.WithProducer(prometheusbridge.NewMetricProducer(
-						prometheusbridge.WithGatherer(gatherer),
-					)),
-				)),
+				sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exporter, options...)),
 			)
+			otel.SetMeterProvider(t.metrics)
 		}
 	}
 
@@ -121,7 +148,7 @@ func Start(
 
 // LoggingOptions returns the options that send the logging Manager's records over OTLP.
 func (t *Telemetry) LoggingOptions() []claberneteslogging.Option {
-	if t.logs == nil && t.metrics == nil {
+	if t.logs == nil && t.metrics == nil && t.traces == nil {
 		return nil
 	}
 
@@ -156,6 +183,7 @@ func (t *Telemetry) Shutdown() {
 		var (
 			wg                  sync.WaitGroup
 			logsErr, metricsErr error
+			tracesErr           error
 		)
 
 		if t.logs != nil {
@@ -166,9 +194,13 @@ func (t *Telemetry) Shutdown() {
 			wg.Go(func() { metricsErr = t.metrics.Shutdown(ctx) })
 		}
 
+		if t.traces != nil {
+			wg.Go(func() { tracesErr = t.traces.Shutdown(ctx) })
+		}
+
 		wg.Wait()
 
-		if err := errors.Join(logsErr, metricsErr); err != nil {
+		if err := errors.Join(logsErr, metricsErr, tracesErr); err != nil {
 			claberneteslogging.StdErrLog("failed flushing telemetry:", err)
 		}
 	})
@@ -233,6 +265,10 @@ func metricExporter(ctx context.Context) (sdkmetric.Exporter, error) {
 
 // instanceID is the Pod name, or the host name outside a Pod.
 func instanceID() string {
+	if name := os.Getenv("C9S_POD_NAME"); name != "" {
+		return name
+	}
+
 	if name := os.Getenv("POD_NAME"); name != "" {
 		return name
 	}
@@ -240,4 +276,15 @@ func instanceID() string {
 	name, _ := os.Hostname()
 
 	return name
+}
+
+func traceExporter(ctx context.Context) (sdktrace.SpanExporter, error) {
+	switch protocol := env(signalTraces, "PROTOCOL"); protocol {
+	case "", protocolHTTP:
+		return otlptracehttp.New(ctx)
+	case protocolGRPC:
+		return otlptracegrpc.New(ctx)
+	default:
+		return nil, fmt.Errorf("%w: %q", errProtocol, protocol)
+	}
 }

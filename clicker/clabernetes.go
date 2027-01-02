@@ -12,6 +12,7 @@ import (
 
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
 	claberneteserrors "github.com/clabernetes/clabernetes/errors"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	claberneteslogging "github.com/clabernetes/clabernetes/logging"
 	clabernetesutil "github.com/clabernetes/clabernetes/util"
 	clabernetesutilkubernetes "github.com/clabernetes/clabernetes/util/kubernetes"
@@ -43,7 +44,13 @@ func StartClabernetes(args *Args) {
 
 	rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec
 
-	claberneteslogging.InitManager()
+	telemetry, telemetryErr := clabernetesinternaltelemetry.Start(
+		context.Background(),
+		"clabernetes-clicker",
+		nil,
+	)
+
+	claberneteslogging.InitManager(telemetry.LoggingOptions()...)
 
 	logManager := claberneteslogging.GetManager()
 
@@ -55,7 +62,13 @@ func StartClabernetes(args *Args) {
 		),
 	)
 
+	if telemetryErr != nil {
+		clabernetesLogger.Warnf("OTLP export is not complete: %s", telemetryErr)
+	}
+
 	ctx, _ := clabernetesutil.SignalHandledContext(clabernetesLogger.Criticalf)
+
+	ctx, span := clabernetesinternaltelemetry.StartSpan(ctx, "clicker run")
 
 	clabernetesInstance = &clabernetes{
 		ctx: ctx,
@@ -68,9 +81,11 @@ func StartClabernetes(args *Args) {
 	}
 
 	err := clabernetesInstance.run()
-	if err != nil {
-		claberneteslogging.GetManager().Flush()
 
+	clabernetesinternaltelemetry.EndSpan(span, err)
+	claberneteslogging.GetManager().Flush()
+
+	if err != nil {
 		os.Exit(clabernetesconstants.ExitCodeError)
 	}
 }

@@ -1,11 +1,12 @@
 package directruntime
 
 import (
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 )
 
 const (
@@ -61,7 +62,7 @@ func (r *peerDirectoryReader) load() ([]PeerIdentity, bool) {
 
 	peers, err := ReadPeerDirectory(r.root, os.ReadFile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "c9s: peer directory partially unreadable: %v\n", err)
+		clabernetesinternaltelemetry.Warnf("c9s: peer directory partially unreadable: %v\n", err)
 
 		// A directory that cannot be read whole keeps the last-known peers: dropping the
 		// unreadable part would tear down working peer state over a transient projection

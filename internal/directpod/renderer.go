@@ -152,6 +152,8 @@ type Options struct {
 	ConnectivityRevisionConfigMapName string
 	PreparationImage                  string
 	ConnectivityImage                 string
+	// TelemetryEnvironment is added to the helper containers so they export where the manager does.
+	TelemetryEnvironment []k8scorev1.EnvVar
 	ServiceAccountName                string
 	ImagePullSecrets                  []k8scorev1.LocalObjectReference
 	Labels                            map[string]string
@@ -2784,12 +2786,12 @@ func renderHelpers(
 			Args:    preparationArgs,
 			// Preparation records the Pod's prefixed management identity while the primary
 			// interface is still pristine; devices may strip it at boot.
-			Env: []k8scorev1.EnvVar{{
+			Env: append([]k8scorev1.EnvVar{{
 				Name: clabernetesinternaldirectruntime.PodAddressEnvironmentVariable,
 				ValueFrom: &k8scorev1.EnvVarSource{FieldRef: &k8scorev1.ObjectFieldSelector{
 					FieldPath: podAddressFieldPath,
 				}},
-			}},
+			}}, options.TelemetryEnvironment...),
 			SecurityContext: &k8scorev1.SecurityContext{
 				AllowPrivilegeEscalation: &falseValue, ReadOnlyRootFilesystem: &trueValue,
 				RunAsUser: &rootUser,
@@ -2807,7 +2809,7 @@ func renderHelpers(
 			Name: connectivityName, Image: options.ConnectivityImage,
 			Command:       []string{runtimeBinaryPath, runtimeCommandName, "connectivity"},
 			Args:          connectivityArgs,
-			Env:           connectivityEnvironment,
+			Env:           append(connectivityEnvironment, options.TelemetryEnvironment...),
 			RestartPolicy: &always,
 			SecurityContext: &k8scorev1.SecurityContext{
 				Privileged: &trueValue, RunAsUser: &rootUser,

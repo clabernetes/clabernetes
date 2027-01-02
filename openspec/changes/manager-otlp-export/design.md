@@ -13,8 +13,13 @@ Controller metrics are already registered in controller-runtime's Prometheus reg
 - **Never in the way.** Export is batched and asynchronous. A configuration error is logged and the
   manager runs without that signal. Flushing at exit is bounded to five seconds.
 
+- **Traces are per unit of work.** One trace for each reconcile, with its API requests; one span
+  for preparation, connectivity setup and each applied revision, not for every resync tick.
+- **Device Pods get no credentials.** Only `OTEL_*` variables without headers, certificates or
+  keys are copied, because lab users own those namespaces.
+
 ## Non-Goals
 
-- Traces: the manager has no spans today.
-- The connectivity sidecar: it writes to stderr directly and runs in device Pods, so covering it
-  changes both its logging and the rendered Deployments. That is a separate change.
+- Device and NOS console output, and commands run inside a device container: exporting them would
+  mean adding variables to the device's own environment.
+- Replacing stdout and stderr logging.

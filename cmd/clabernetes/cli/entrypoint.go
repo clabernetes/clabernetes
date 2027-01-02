@@ -280,7 +280,7 @@ func deviceRuntimeCommand() *cli.Command {
 					&cli.StringSliceFlag{Name: deviceRuntimePersistentNode},
 					&cli.StringSliceFlag{Name: deviceRuntimeReset},
 				},
-				Action: func(c *cli.Context) error {
+				Action: tracedHelper("clabernetes-prepare", "prepare", func(c *cli.Context) error {
 					inputRaw, err := readBoundedFile(c.String(deviceRuntimeInput), 4<<20)
 					if err != nil {
 						return fmt.Errorf("reading device input: %w", err)
@@ -333,7 +333,7 @@ func deviceRuntimeCommand() *cli.Command {
 						c.String(deviceRuntimeBinary),
 						c.String(deviceRuntimeBinaryCache),
 					)
-				},
+				}),
 			},
 			{
 				Name:  "launch",
@@ -498,6 +498,8 @@ func deviceRuntimeCommand() *cli.Command {
 
 					ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 					defer stop()
+
+					defer startHelperTelemetry(ctx, "clabernetes-wire")()
 
 					return clabernetesinternaldirectruntime.RunConnectivityWithOptions(
 						ctx,

@@ -5,6 +5,7 @@ import (
 	clabernetesapisv1alpha1 "github.com/clabernetes/clabernetes/apis/v1alpha1"
 	clabernetesconfig "github.com/clabernetes/clabernetes/config"
 	clabernetescontrollers "github.com/clabernetes/clabernetes/controllers"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesmanagertypes "github.com/clabernetes/clabernetes/manager/types"
 	ctrlruntime "sigs.k8s.io/controller-runtime"
 	ctrlruntimebuilder "sigs.k8s.io/controller-runtime/pkg/builder"
@@ -92,5 +93,5 @@ func (c *Controller) SetupWithManager(mgr ctrlruntime.Manager) error {
 				&clabernetesapisv1alpha1.Topology{},
 			), c.reconciler.observations.Invalidate),
 		).
-		Complete(c)
+		Complete(clabernetesinternaltelemetry.Reconciler("topology", c))
 }

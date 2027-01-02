@@ -2,6 +2,7 @@ package manager
 
 import (
 	clabernetesgeneratedclientset "github.com/clabernetes/clabernetes/generated/clientset"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesutilkubernetes "github.com/clabernetes/clabernetes/util/kubernetes"
 	apimachineryruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
@@ -21,6 +22,9 @@ func (c *clabernetes) preInit() {
 	}
 
 	c.kubeConfig, err = rest.InClusterConfig()
+	if err == nil {
+		c.kubeConfig.Wrap(clabernetesinternaltelemetry.Transport)
+	}
 	if err != nil {
 		c.logger.Fatalf("failed getting in cluster kubeconfig, err: %s", err)
 	}

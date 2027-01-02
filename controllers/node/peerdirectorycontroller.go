@@ -10,6 +10,7 @@ import (
 	clabernetescontrollers "github.com/clabernetes/clabernetes/controllers"
 	clabernetesinternaldirectpod "github.com/clabernetes/clabernetes/internal/directpod"
 	clabernetesinternaldirectruntime "github.com/clabernetes/clabernetes/internal/directruntime"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesutilcontainerlab "github.com/clabernetes/clabernetes/util/containerlab"
 	k8scorev1 "k8s.io/api/core/v1"
 	apimachineryerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,7 +36,10 @@ func (c *Controller) setupPeerDirectoryController(mgr ctrlruntime.Manager) error
 		Watches(&clabernetesapisv1alpha1.NodeProfile{}, handler).
 		Watches(&k8scorev1.Pod{}, handler).
 		Watches(&k8scorev1.ConfigMap{}, handler).
-		Complete(ctrlruntimereconcile.Func(c.reconciler.reconcileNamespacePeerDirectory))
+		Complete(clabernetesinternaltelemetry.Reconciler(
+			"peer-directory",
+			ctrlruntimereconcile.Func(c.reconciler.reconcileNamespacePeerDirectory),
+		))
 	if err == nil {
 		c.reconciler.peerDirectoryAsync = true
 	}

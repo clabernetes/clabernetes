@@ -25,3 +25,28 @@ controller-runtime registry.
 - **WHEN** the configured collector does not answer
 - **THEN** the manager starts and reconciles as it does without one
 - **AND** its exit waits at most five seconds for the flush
+
+### Requirement: Work is traced
+
+The manager, the device Pod helpers and the clicker SHALL export a span for each unit of work.
+
+#### Scenario: A topology is deployed
+
+- **WHEN** an endpoint is configured and a topology is applied
+- **THEN** the collector receives reconcile spans of the manager and spans of each device Pod's
+  preparation and connectivity setup
+
+### Requirement: Device Pods export without credentials
+
+The manager SHALL copy its `OTEL_*` variables to the helper containers of device Pods, except those
+with headers, certificates or keys.
+
+#### Scenario: Collector that needs a header
+
+- **WHEN** `OTEL_EXPORTER_OTLP_HEADERS` is set on the manager
+- **THEN** no device Pod carries it
+
+#### Scenario: No endpoint
+
+- **WHEN** no endpoint is configured
+- **THEN** rendered device Pods are the same as before

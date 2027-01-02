@@ -10,6 +10,7 @@ import (
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
 	clabernetescontrollers "github.com/clabernetes/clabernetes/controllers"
 	clabernetesinternaldirectpod "github.com/clabernetes/clabernetes/internal/directpod"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesutilcontainerlab "github.com/clabernetes/clabernetes/util/containerlab"
 	k8scorev1 "k8s.io/api/core/v1"
 	apimachinerytypes "k8s.io/apimachinery/pkg/types"
@@ -47,7 +48,10 @@ func (c *Controller) setupStartupAdmissionController(mgr ctrlruntime.Manager) er
 		Watches(&clabernetesapisv1alpha1.Config{}, handler).
 		Watches(&clabernetesapisv1alpha1.Topology{}, handler).
 		Watches(&k8scorev1.Pod{}, handler).
-		Complete(ctrlruntimereconcile.Func(c.reconcileStartupAdmission))
+		Complete(clabernetesinternaltelemetry.Reconciler(
+			"startup-admission",
+			ctrlruntimereconcile.Func(c.reconcileStartupAdmission),
+		))
 }
 
 func startupAdmissionEvents() ctrlruntimehandler.EventHandler {

@@ -18,8 +18,10 @@ import (
 	clabernetesconfig "github.com/clabernetes/clabernetes/config"
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
 	clabernetescontrollers "github.com/clabernetes/clabernetes/controllers"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesmanagertypes "github.com/clabernetes/clabernetes/manager/types"
 	clabernetesutilcontainerlab "github.com/clabernetes/clabernetes/util/containerlab"
+	"go.opentelemetry.io/otel/attribute"
 	k8sappsv1 "k8s.io/api/apps/v1"
 	k8scorev1 "k8s.io/api/core/v1"
 	k8snetworkingv1 "k8s.io/api/networking/v1"
@@ -167,10 +169,19 @@ func newPlannerPoolExecutor(
 			return err
 		}
 
-		return executor.StreamWithContext(
+		ctx, span := clabernetesinternaltelemetry.StartSpan(
+			ctx,
+			"planner request",
+			attribute.String("k8s.namespace.name", namespace),
+			attribute.String("k8s.pod.name", podName),
+		)
+		err = executor.StreamWithContext(
 			ctx,
 			clientgoremotecommand.StreamOptions{Stdin: input, Stdout: output, Stderr: stderr},
 		)
+		clabernetesinternaltelemetry.EndSpan(span, err)
+
+		return err
 	}
 }
 
@@ -272,7 +283,9 @@ func (c *Controller) SetupWithManager(mgr ctrlruntime.Manager) error {
 		) bool {
 			return object.GetLabels()[plannerSessionLabel] == plannerSessionValue
 		})).
-		Complete(c.session); err != nil {
+		Complete(
+			clabernetesinternaltelemetry.Reconciler("planner-session", c.session),
+		); err != nil {
 		return fmt.Errorf("setting up planner session controller: %w", err)
 	}
 
@@ -377,7 +390,7 @@ func (c *Controller) SetupWithManager(mgr ctrlruntime.Manager) error {
 				c.reconciler.observations.Invalidate,
 			),
 		).
-		Complete(c)
+		Complete(clabernetesinternaltelemetry.Reconciler("node", c))
 }
 
 func (c *Controller) invalidateDirectStatusesForRequests(
