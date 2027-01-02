@@ -74,11 +74,12 @@ func Start(
 	// OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES override the defaults
 	res, err := resource.New(
 		ctx,
-		resource.WithAttributes(
+		resource.WithAttributes(append(
+			podAttributes(),
 			attribute.String("service.name", serviceName),
 			// tells the replicas apart, their metrics are otherwise identical series
 			attribute.String("service.instance.id", instanceID()),
-		),
+		)...),
 		resource.WithFromEnv(),
 		resource.WithTelemetrySDK(),
 	)

@@ -28,7 +28,9 @@ including headers, TLS and per-signal endpoints. `OTEL_EXPORTER_OTLP_PROTOCOL` i
 | `clabernetes-prepare` | yes  | none                                 | the preparation of a device Pod                     |
 | `clabernetes-clicker` | yes  | none                                 | each run                                            |
 
-`service.instance.id` is the Pod name. Log records of the manager carry the logger name as
+`service.instance.id` is the Pod name, and every record names its Pod as `k8s.namespace.name` and
+`k8s.pod.name`, so that a collector can add the labels and annotations of the Pod or namespace, for
+example who a lab belongs to. Log records of the manager carry the logger name as
 `logger.name`. Controller metrics keep their Prometheus names and come from the replica that leads.
 The planner pool runs without network access, so the manager reports the requests it makes to it.
 

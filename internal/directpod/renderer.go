@@ -2791,7 +2791,7 @@ func renderHelpers(
 				ValueFrom: &k8scorev1.EnvVarSource{FieldRef: &k8scorev1.ObjectFieldSelector{
 					FieldPath: podAddressFieldPath,
 				}},
-			}}, options.TelemetryEnvironment...),
+			}}, preparationTelemetry(options.TelemetryEnvironment)...),
 			SecurityContext: &k8scorev1.SecurityContext{
 				AllowPrivilegeEscalation: &falseValue, ReadOnlyRootFilesystem: &trueValue,
 				RunAsUser: &rootUser,
@@ -3205,4 +3205,24 @@ func ConnectivityReadinessCommand(container k8scorev1.Container) []string {
 		runtimeFlagState, state,
 		runtimeFlagConnectivityRevision, revision,
 	}
+}
+
+// preparationTelemetry adds the Pod's own name to the export settings of the prepare container.
+// With no export the container is left as it was.
+func preparationTelemetry(environment []k8scorev1.EnvVar) []k8scorev1.EnvVar {
+	if len(environment) == 0 {
+		return nil
+	}
+
+	identity := make([]k8scorev1.EnvVar, 0, len(environment)+2)
+	identity = append(identity, []k8scorev1.EnvVar{
+		{Name: "C9S_POD_NAMESPACE", ValueFrom: &k8scorev1.EnvVarSource{
+			FieldRef: &k8scorev1.ObjectFieldSelector{FieldPath: "metadata.namespace"},
+		}},
+		{Name: "C9S_POD_NAME", ValueFrom: &k8scorev1.EnvVarSource{
+			FieldRef: &k8scorev1.ObjectFieldSelector{FieldPath: "metadata.name"},
+		}},
+	}...)
+
+	return append(identity, environment...)
 }

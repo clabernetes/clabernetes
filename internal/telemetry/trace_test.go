@@ -109,3 +109,33 @@ func TestPodEnvironmentCarriesNoCredentials(t *testing.T) {
 		t.Fatalf("got %v", names)
 	}
 }
+
+// TestRecordsNameTheirPod checks what a collector needs to tag a helper's records by its namespace.
+func TestRecordsNameTheirPod(t *testing.T) {
+	received := &collector{bodies: map[string]string{}}
+	server := httptest.NewServer(received)
+
+	defer server.Close()
+
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
+	t.Setenv("C9S_POD_NAMESPACE", "c9s-lab-seven")
+	t.Setenv("C9S_POD_NAME", "r1-abc12")
+
+	telemetry, err := clabernetesinternaltelemetry.Start(t.Context(), "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, span := clabernetesinternaltelemetry.StartSpan(t.Context(), "work")
+	clabernetesinternaltelemetry.EndSpan(span, nil)
+	telemetry.Shutdown()
+
+	received.lock.Lock()
+	defer received.lock.Unlock()
+
+	for _, want := range []string{"k8s.namespace.name", "c9s-lab-seven", "k8s.pod.name"} {
+		if !strings.Contains(received.bodies["/v1/traces"], want) {
+			t.Errorf("the resource does not carry %q", want)
+		}
+	}
+}
