@@ -52,7 +52,7 @@ func startConnectivityReadinessServer(
 	if err != nil {
 		// The Pod stays unready and the kubelet reports the refused probe, which names the
 		// problem better than a sidecar restart loop would.
-		clabernetesinternaltelemetry.Infof(
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: readiness probes will fail, cannot listen on %s: %v\n",
 			address,
 			err,

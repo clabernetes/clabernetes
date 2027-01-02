@@ -88,7 +88,7 @@ func rememberTransportNeighbors(
 
 	raw, err := json.Marshal(captured)
 	if err != nil {
-		clabernetesinternaltelemetry.Infof(
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: marshaling transport-neighbors record %q: %v\n",
 			record,
 			err,
@@ -99,7 +99,7 @@ func rememberTransportNeighbors(
 
 	staging, err := os.CreateTemp(stateDirectory, transportNeighborsRecordName+".*")
 	if err != nil {
-		clabernetesinternaltelemetry.Infof(
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: creating transport-neighbors staging file in %q: %v\n",
 			stateDirectory,
 			err,
@@ -136,7 +136,7 @@ func rememberTransportNeighbors(
 	if writeErr != nil {
 		_ = os.Remove(stagingName)
 
-		clabernetesinternaltelemetry.Infof(
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: writing transport-neighbors record %q: %v\n",
 			record,
 			writeErr,
@@ -161,7 +161,7 @@ func recallTransportNeighbors(stateDirectory string) []capturedNeighbor {
 	raw, err := os.ReadFile(record)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			clabernetesinternaltelemetry.Infof(
+			clabernetesinternaltelemetry.Warnf(
 				"connectivity: reading transport-neighbors record %q: %v\n",
 				record,
 				err,
@@ -173,7 +173,7 @@ func recallTransportNeighbors(stateDirectory string) []capturedNeighbor {
 
 	recalled := []capturedNeighbor{}
 	if err := json.Unmarshal(raw, &recalled); err != nil {
-		clabernetesinternaltelemetry.Infof(
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: parsing transport-neighbors record %q: %v\n",
 			record,
 			err,
@@ -199,7 +199,7 @@ func restoreTransportNeighbors(linkIndex int, entries []capturedNeighbor) error 
 		if address == nil || macErr != nil {
 			// A record the sidecar wrote parses by construction; a damaged one is skipped so a
 			// single corrupt entry cannot fail every pass from here on.
-			clabernetesinternaltelemetry.Infof(
+			clabernetesinternaltelemetry.Warnf(
 				"connectivity: skipping unparsable recorded transport neighbor %q\n",
 				entry.IP,
 			)
@@ -223,7 +223,7 @@ func restoreTransportNeighbors(linkIndex int, entries []capturedNeighbor) error 
 				// device that disables IPv6 in the namespace leaves the entry un-restorable,
 				// and failing the IPv4 transport closed over it would loop the sidecar on an
 				// error no pass can clear.
-				clabernetesinternaltelemetry.Infof(
+				clabernetesinternaltelemetry.Warnf(
 					"connectivity: best-effort transport neighbor %q: %v\n",
 					entry.IP,
 					err,

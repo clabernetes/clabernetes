@@ -153,25 +153,25 @@ type Options struct {
 	PreparationImage                  string
 	ConnectivityImage                 string
 	// TelemetryEnvironment is added to the helper containers so they export where the manager does.
-	TelemetryEnvironment []k8scorev1.EnvVar
-	ServiceAccountName                string
-	ImagePullSecrets                  []k8scorev1.LocalObjectReference
-	Labels                            map[string]string
-	Annotations                       map[string]string
-	OwnerReferences                   []metav1.OwnerReference
-	NodeSelector                      map[string]string
-	Tolerations                       []k8scorev1.Toleration
-	Affinity                          *k8scorev1.Affinity
-	PrimaryContainerResources         map[string]*k8scorev1.ResourceRequirements
-	ApplicationImagePullPolicy        string
-	Payloads                          []clabernetesinternaldeviceplan.PayloadInput
-	CertificateSecretName             string
-	CertificateInputs                 []clabernetesinternaldeviceplan.CertificateInput
-	EntropySecretName                 string
-	ProbeSecretName                   string
-	ProbePolicies                     map[string]ProbePolicy
-	PersistentVolumeClaims            map[string]string
-	DeviceStateResets                 map[string]string
+	TelemetryEnvironment       []k8scorev1.EnvVar
+	ServiceAccountName         string
+	ImagePullSecrets           []k8scorev1.LocalObjectReference
+	Labels                     map[string]string
+	Annotations                map[string]string
+	OwnerReferences            []metav1.OwnerReference
+	NodeSelector               map[string]string
+	Tolerations                []k8scorev1.Toleration
+	Affinity                   *k8scorev1.Affinity
+	PrimaryContainerResources  map[string]*k8scorev1.ResourceRequirements
+	ApplicationImagePullPolicy string
+	Payloads                   []clabernetesinternaldeviceplan.PayloadInput
+	CertificateSecretName      string
+	CertificateInputs          []clabernetesinternaldeviceplan.CertificateInput
+	EntropySecretName          string
+	ProbeSecretName            string
+	ProbePolicies              map[string]ProbePolicy
+	PersistentVolumeClaims     map[string]string
+	DeviceStateResets          map[string]string
 	// RestartTokens holds the handled restart token per Node ID; a changed token changes the Pod
 	// template and so replaces the Pod once.
 	RestartTokens map[string]string
