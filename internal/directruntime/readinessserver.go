@@ -2,16 +2,15 @@ package directruntime
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"sync/atomic"
 	"time"
 
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
 	clabernetesinternaldeviceplan "github.com/clabernetes/clabernetes/internal/deviceplan"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 )
 
 const (
@@ -53,8 +52,7 @@ func startConnectivityReadinessServer(
 	if err != nil {
 		// The Pod stays unready and the kubelet reports the refused probe, which names the
 		// problem better than a sidecar restart loop would.
-		fmt.Fprintf(
-			os.Stderr,
+		clabernetesinternaltelemetry.Warnf(
 			"connectivity: readiness probes will fail, cannot listen on %s: %v\n",
 			address,
 			err,

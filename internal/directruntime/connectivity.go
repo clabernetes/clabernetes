@@ -19,6 +19,7 @@ import (
 	"time"
 
 	clabernetesinternaldeviceplan "github.com/clabernetes/clabernetes/internal/deviceplan"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabconstants "github.com/srl-labs/containerlab/constants"
 	k8scorev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1022,7 +1023,11 @@ func (l *endpointReadinessLog) noteUnready(interfaceID, reason string) {
 
 	l.reasons[interfaceID] = reason
 
-	fmt.Fprintf(os.Stderr, "connectivity: endpoint %s is not ready: %s\n", interfaceID, reason)
+	clabernetesinternaltelemetry.Warnf(
+		"connectivity: endpoint %s is not ready: %s\n",
+		interfaceID,
+		reason,
+	)
 }
 
 // noteReady reports one endpoint's recovery when it was last reported unready.
@@ -1040,7 +1045,7 @@ func (l *endpointReadinessLog) noteReady(interfaceID string) {
 
 	delete(l.reasons, interfaceID)
 
-	fmt.Fprintf(os.Stderr, "connectivity: endpoint %s is ready\n", interfaceID)
+	clabernetesinternaltelemetry.Infof("connectivity: endpoint %s is ready\n", interfaceID)
 }
 
 // hostEndpointReassertInterval bounds how often an unchanged revision re-asserts host
@@ -1142,8 +1147,7 @@ func RunConnectivityWithOptions(
 	options ConnectivityOptions,
 ) error {
 	if options.DeviceNetnsPath != "" {
-		fmt.Fprintf(
-			os.Stderr,
+		clabernetesinternaltelemetry.Infof(
 			"connectivity: device network namespace isolation is active\n",
 		)
 	}
@@ -1232,6 +1236,22 @@ func runConnectivity(
 	operations LinkOperations,
 	namespace EndpointNamespace,
 ) (returnErr error) {
+	setupStart := time.Now()
+
+	// a failed setup is recorded here, a successful one before the long-running loop
+	setupDone := false
+
+	defer func() {
+		if !setupDone {
+			clabernetesinternaltelemetry.RecordSpan(
+				ctx,
+				"connectivity setup",
+				setupStart,
+				returnErr,
+			)
+		}
+	}()
+
 	if namespace != nil {
 		defer func() {
 			returnErr = errors.Join(returnErr, namespace.Close())
@@ -1415,6 +1435,10 @@ func runConnectivity(
 	}
 
 	options.StateDirectory = stateDirectory
+
+	setupDone = true
+
+	clabernetesinternaltelemetry.RecordSpan(ctx, "connectivity setup", setupStart, nil)
 
 	return waitForConnectivityRevisions(
 		ctx,
@@ -1743,6 +1767,8 @@ func waitForConnectivityRevisions(
 			// when the realized content differs.
 			assertOwnedHosts(basePlan, peers, options.hostsMemo, changed)
 
+			applyStart := time.Now()
+
 			nextRevision, nextReady, err := applyProjectedConnectivityRevision(
 				ctx,
 				baseInput,
@@ -1752,6 +1778,16 @@ func waitForConnectivityRevisions(
 				namespace,
 				appliedRevision,
 			)
+			// most ticks change nothing and are not worth a span
+			if err != nil || nextRevision != appliedRevision {
+				clabernetesinternaltelemetry.RecordSpan(
+					ctx,
+					"connectivity apply revision",
+					applyStart,
+					err,
+				)
+			}
+
 			if err != nil {
 				return err
 			}

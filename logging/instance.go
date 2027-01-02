@@ -2,6 +2,7 @@ package logging
 
 import (
 	"fmt"
+	"io"
 	"sync"
 
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
@@ -35,6 +36,7 @@ type instance struct {
 	formatter Formatter
 	c         chan string
 	done      chan any
+	sink      func(Record)
 }
 
 func (i *instance) GetName() string {
@@ -54,7 +56,7 @@ func (i *instance) Debug(f string) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Debug, f))
+	i.emit(clabernetesconstants.Debug, f)
 }
 
 // Debugf accepts a Debug level log message normal fmt.Sprintf type formatting.
@@ -66,7 +68,7 @@ func (i *instance) Debugf(f string, a ...any) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Debug, fmt.Sprintf(f, a...)))
+	i.emit(clabernetesconstants.Debug, fmt.Sprintf(f, a...))
 }
 
 // Info accepts an Info level log message with no formatting.
@@ -78,7 +80,7 @@ func (i *instance) Info(f string) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Info, f))
+	i.emit(clabernetesconstants.Info, f)
 }
 
 // Infof accepts an Info level log message normal fmt.Sprintf type formatting.
@@ -90,7 +92,7 @@ func (i *instance) Infof(f string, a ...any) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Info, fmt.Sprintf(f, a...)))
+	i.emit(clabernetesconstants.Info, fmt.Sprintf(f, a...))
 }
 
 // Warn accepts a Warn level log message with no formatting.
@@ -102,7 +104,7 @@ func (i *instance) Warn(f string) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Warn, f))
+	i.emit(clabernetesconstants.Warn, f)
 }
 
 // Warnf accepts a Warn level log message normal fmt.Sprintf type formatting.
@@ -114,7 +116,7 @@ func (i *instance) Warnf(f string, a ...any) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Warn, fmt.Sprintf(f, a...)))
+	i.emit(clabernetesconstants.Warn, fmt.Sprintf(f, a...))
 }
 
 // Critical accepts a Critical level log message with no formatting.
@@ -126,7 +128,7 @@ func (i *instance) Critical(f string) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Critical, f))
+	i.emit(clabernetesconstants.Critical, f)
 }
 
 // Criticalf accepts a Critical level log message normal fmt.Sprintf type formatting.
@@ -138,7 +140,7 @@ func (i *instance) Criticalf(f string, a ...any) {
 		return
 	}
 
-	i.enqueue(i.formatter(i, clabernetesconstants.Critical, fmt.Sprintf(f, a...)))
+	i.emit(clabernetesconstants.Critical, fmt.Sprintf(f, a...))
 }
 
 // Fatal accepts a Fatal level log message with no formatting. After emitting the message the log
@@ -147,7 +149,11 @@ func (i *instance) Fatal(f string) {
 	i.lock.Lock()
 	defer i.lock.Unlock()
 
-	formattedMsg := i.formatter(i, clabernetesconstants.Fatal, f)
+	msg := f
+
+	i.record(clabernetesconstants.Fatal, msg)
+
+	formattedMsg := i.formatter(i, clabernetesconstants.Fatal, msg)
 
 	i.enqueue(formattedMsg)
 
@@ -163,7 +169,11 @@ func (i *instance) Fatalf(f string, a ...any) {
 	i.lock.Lock()
 	defer i.lock.Unlock()
 
-	formattedMsg := i.formatter(i, clabernetesconstants.Fatal, fmt.Sprintf(f, a...))
+	msg := fmt.Sprintf(f, a...)
+
+	i.record(clabernetesconstants.Fatal, msg)
+
+	formattedMsg := i.formatter(i, clabernetesconstants.Fatal, msg)
 
 	i.enqueue(formattedMsg)
 
@@ -175,6 +185,10 @@ func (i *instance) Fatalf(f string, a ...any) {
 // Write allows a logging instance to be used as an io.Writer. Messages received via this method
 // will always be logged at informational unless the logger level is Disabled.
 func (i *instance) Write(p []byte) (n int, err error) {
+	return i.write(p, true)
+}
+
+func (i *instance) write(p []byte, record bool) (int, error) {
 	i.lock.Lock()
 	defer i.lock.Unlock()
 
@@ -182,9 +196,24 @@ func (i *instance) Write(p []byte) (n int, err error) {
 		return 0, nil
 	}
 
+	if record {
+		i.record(parseWritten(string(p)))
+	}
+
 	i.enqueue(i.formatter(i, clabernetesconstants.Info, string(p)))
 
 	return len(p), nil
+}
+
+func (i *instance) emit(level, msg string) {
+	i.record(level, msg)
+	i.enqueue(i.formatter(i, level, msg))
+}
+
+func (i *instance) record(level, msg string) {
+	if i.sink != nil {
+		i.sink(Record{Logger: i.name, Level: level, Message: msg})
+	}
 }
 
 func (i *instance) enqueue(m string) {
@@ -218,4 +247,20 @@ func (i *instance) shouldLog(l string) bool {
 	}
 
 	return false
+}
+
+// Unrecorded returns a writer that logs like i.Write but hands nothing to the record sink. It is
+// for a source that writes a message more than once, as klog does for warnings and errors.
+func Unrecorded(i Instance) io.Writer {
+	if concrete, ok := i.(*instance); ok {
+		return unrecorded{concrete}
+	}
+
+	return i
+}
+
+type unrecorded struct{ i *instance }
+
+func (u unrecorded) Write(p []byte) (int, error) {
+	return u.i.write(p, false)
 }

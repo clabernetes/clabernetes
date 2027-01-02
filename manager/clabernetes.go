@@ -9,6 +9,7 @@ import (
 	clabernetesconstants "github.com/clabernetes/clabernetes/constants"
 	clabernetesgeneratedclientset "github.com/clabernetes/clabernetes/generated/clientset"
 	claberneteshttp "github.com/clabernetes/clabernetes/http"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	claberneteslogging "github.com/clabernetes/clabernetes/logging"
 	clabernetesutil "github.com/clabernetes/clabernetes/util"
 	apimachineryruntime "k8s.io/apimachinery/pkg/runtime"
@@ -18,6 +19,7 @@ import (
 	ctrlruntime "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlruntimelog "sigs.k8s.io/controller-runtime/pkg/log"
+	ctrlruntimemetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
 const (
@@ -25,6 +27,9 @@ const (
 	electionRenew    = 40
 	electionRetry    = 8
 )
+
+// telemetryServiceName is the OTLP service.name unless OTEL_SERVICE_NAME says otherwise.
+const telemetryServiceName = "clabernetes-manager"
 
 // StartClabernetes is a function that starts the clabernetes manager.
 func StartClabernetes(initializer bool) {
@@ -34,7 +39,13 @@ func StartClabernetes(initializer bool) {
 
 	rand.New(rand.NewSource(time.Now().UnixNano())) //nolint:gosec
 
-	claberneteslogging.InitManager()
+	telemetry, telemetryErr := clabernetesinternaltelemetry.Start(
+		context.Background(),
+		telemetryServiceName,
+		ctrlruntimemetrics.Registry,
+	)
+
+	claberneteslogging.InitManager(telemetry.LoggingOptions()...)
 
 	logManager := claberneteslogging.GetManager()
 
@@ -45,6 +56,11 @@ func StartClabernetes(initializer bool) {
 			clabernetesconstants.Info,
 		),
 	)
+
+	if telemetryErr != nil {
+		// telemetry is best effort, the manager runs without it
+		clabernetesLogger.Warnf("OTLP export is not complete: %s", telemetryErr)
+	}
 
 	err := createNewKlogLogger(logManager)
 	if err != nil {

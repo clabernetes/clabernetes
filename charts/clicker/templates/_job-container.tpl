@@ -53,6 +53,9 @@
       value: {{ .Values.globalAnnotations | toYaml | quote }}
     - name: CLICKER_GLOBAL_LABELS
       value: {{ .Values.globalLabels | toYaml | quote  }}
+    {{- with .Values.extraEnv }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
   resources:
     requests:
       memory: {{ .Values.resources.requests.memory }}

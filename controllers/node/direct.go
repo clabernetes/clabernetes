@@ -24,6 +24,7 @@ import (
 	clabernetesinternaldirectpod "github.com/clabernetes/clabernetes/internal/directpod"
 	clabernetesinternaldirectruntime "github.com/clabernetes/clabernetes/internal/directruntime"
 	clabernetesinternalocimetadata "github.com/clabernetes/clabernetes/internal/ocimetadata"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesutilcontainerlab "github.com/clabernetes/clabernetes/util/containerlab"
 	k8sappsv1 "k8s.io/api/apps/v1"
 	k8scorev1 "k8s.io/api/core/v1"
@@ -426,6 +427,7 @@ func (r *Reconciler) reconcileDirect(
 		Name: node.GetName(), Namespace: node.GetNamespace(),
 		PreparationImage:           r.DirectRuntimeImage,
 		ConnectivityImage:          r.DirectRuntimeImage,
+		TelemetryEnvironment:       clabernetesinternaltelemetry.PodEnvironment(),
 		ServiceAccountName:         directRuntimeServiceAccountName(),
 		EnableApplicationLogBroker: true,
 		ImagePullSecrets:           imagePullSecrets,

@@ -13,6 +13,10 @@ workerPodAnnotations: {}
 workerPodLabels: {}
 
 imagePullPolicy: IfNotPresent
+
+# extra environment variables of the clicker, for example OTEL_EXPORTER_OTLP_ENDPOINT to send its
+# logs and traces over OTLP.
+extraEnv: []
 # image: ghcr.io/clabernetes/clabernetes/clabernetes-manager:{{ .Chart.Version }}
 # workerImage: busybox
 

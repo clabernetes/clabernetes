@@ -152,24 +152,26 @@ type Options struct {
 	ConnectivityRevisionConfigMapName string
 	PreparationImage                  string
 	ConnectivityImage                 string
-	ServiceAccountName                string
-	ImagePullSecrets                  []k8scorev1.LocalObjectReference
-	Labels                            map[string]string
-	Annotations                       map[string]string
-	OwnerReferences                   []metav1.OwnerReference
-	NodeSelector                      map[string]string
-	Tolerations                       []k8scorev1.Toleration
-	Affinity                          *k8scorev1.Affinity
-	PrimaryContainerResources         map[string]*k8scorev1.ResourceRequirements
-	ApplicationImagePullPolicy        string
-	Payloads                          []clabernetesinternaldeviceplan.PayloadInput
-	CertificateSecretName             string
-	CertificateInputs                 []clabernetesinternaldeviceplan.CertificateInput
-	EntropySecretName                 string
-	ProbeSecretName                   string
-	ProbePolicies                     map[string]ProbePolicy
-	PersistentVolumeClaims            map[string]string
-	DeviceStateResets                 map[string]string
+	// TelemetryEnvironment is added to the helper containers so they export where the manager does.
+	TelemetryEnvironment       []k8scorev1.EnvVar
+	ServiceAccountName         string
+	ImagePullSecrets           []k8scorev1.LocalObjectReference
+	Labels                     map[string]string
+	Annotations                map[string]string
+	OwnerReferences            []metav1.OwnerReference
+	NodeSelector               map[string]string
+	Tolerations                []k8scorev1.Toleration
+	Affinity                   *k8scorev1.Affinity
+	PrimaryContainerResources  map[string]*k8scorev1.ResourceRequirements
+	ApplicationImagePullPolicy string
+	Payloads                   []clabernetesinternaldeviceplan.PayloadInput
+	CertificateSecretName      string
+	CertificateInputs          []clabernetesinternaldeviceplan.CertificateInput
+	EntropySecretName          string
+	ProbeSecretName            string
+	ProbePolicies              map[string]ProbePolicy
+	PersistentVolumeClaims     map[string]string
+	DeviceStateResets          map[string]string
 	// RestartTokens holds the handled restart token per Node ID; a changed token changes the Pod
 	// template and so replaces the Pod once.
 	RestartTokens map[string]string
@@ -2784,12 +2786,12 @@ func renderHelpers(
 			Args:    preparationArgs,
 			// Preparation records the Pod's prefixed management identity while the primary
 			// interface is still pristine; devices may strip it at boot.
-			Env: []k8scorev1.EnvVar{{
+			Env: append([]k8scorev1.EnvVar{{
 				Name: clabernetesinternaldirectruntime.PodAddressEnvironmentVariable,
 				ValueFrom: &k8scorev1.EnvVarSource{FieldRef: &k8scorev1.ObjectFieldSelector{
 					FieldPath: podAddressFieldPath,
 				}},
-			}},
+			}}, preparationTelemetry(options.TelemetryEnvironment)...),
 			SecurityContext: &k8scorev1.SecurityContext{
 				AllowPrivilegeEscalation: &falseValue, ReadOnlyRootFilesystem: &trueValue,
 				RunAsUser: &rootUser,
@@ -2807,7 +2809,7 @@ func renderHelpers(
 			Name: connectivityName, Image: options.ConnectivityImage,
 			Command:       []string{runtimeBinaryPath, runtimeCommandName, "connectivity"},
 			Args:          connectivityArgs,
-			Env:           connectivityEnvironment,
+			Env:           append(connectivityEnvironment, options.TelemetryEnvironment...),
 			RestartPolicy: &always,
 			SecurityContext: &k8scorev1.SecurityContext{
 				Privileged: &trueValue, RunAsUser: &rootUser,
@@ -3203,4 +3205,24 @@ func ConnectivityReadinessCommand(container k8scorev1.Container) []string {
 		runtimeFlagState, state,
 		runtimeFlagConnectivityRevision, revision,
 	}
+}
+
+// preparationTelemetry adds the Pod's own name to the export settings of the prepare container.
+// With no export the container is left as it was.
+func preparationTelemetry(environment []k8scorev1.EnvVar) []k8scorev1.EnvVar {
+	if len(environment) == 0 {
+		return nil
+	}
+
+	identity := make([]k8scorev1.EnvVar, 0, len(environment)+2)
+	identity = append(identity, []k8scorev1.EnvVar{
+		{Name: "C9S_POD_NAMESPACE", ValueFrom: &k8scorev1.EnvVarSource{
+			FieldRef: &k8scorev1.ObjectFieldSelector{FieldPath: "metadata.namespace"},
+		}},
+		{Name: "C9S_POD_NAME", ValueFrom: &k8scorev1.EnvVarSource{
+			FieldRef: &k8scorev1.ObjectFieldSelector{FieldPath: "metadata.name"},
+		}},
+	}...)
+
+	return append(identity, environment...)
 }

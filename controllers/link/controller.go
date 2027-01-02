@@ -6,6 +6,7 @@ import (
 	clabernetesapis "github.com/clabernetes/clabernetes/apis"
 	clabernetesapisv1alpha1 "github.com/clabernetes/clabernetes/apis/v1alpha1"
 	clabernetescontrollers "github.com/clabernetes/clabernetes/controllers"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	clabernetesmanagertypes "github.com/clabernetes/clabernetes/manager/types"
 	apimachinerytypes "k8s.io/apimachinery/pkg/types"
 	ctrlruntime "sigs.k8s.io/controller-runtime"
@@ -74,7 +75,7 @@ func (c *Controller) SetupWithManager(mgr ctrlruntime.Manager) error {
 			ctrlruntimehandler.EnqueueRequestsFromMapFunc(enqueueNamespace),
 			ctrlruntimebuilder.WithPredicates(ctrlruntimepredicate.GenerationChangedPredicate{}),
 		).
-		Complete(c)
+		Complete(clabernetesinternaltelemetry.Reconciler("link", c))
 }
 
 // enqueueNamespace coalesces inventory events into one allocation pass. Link status events

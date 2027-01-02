@@ -6,6 +6,7 @@ import (
 	"time"
 
 	clabernetesapisv1alpha1 "github.com/clabernetes/clabernetes/apis/v1alpha1"
+	clabernetesinternaltelemetry "github.com/clabernetes/clabernetes/internal/telemetry"
 	k8scorev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	apimachineryruntime "k8s.io/apimachinery/pkg/runtime"
@@ -50,8 +51,11 @@ func newManager(scheme *apimachineryruntime.Scheme, appName string) (ctrlruntime
 		runtime.SetMutexProfileFraction(mutexProfileFraction)
 	}
 
+	config := ctrlruntime.GetConfigOrDie()
+	config.Wrap(clabernetesinternaltelemetry.Transport)
+
 	return ctrlruntime.NewManager(
-		ctrlruntime.GetConfigOrDie(),
+		config,
 		ctrlruntime.Options{
 			Logger: klog.NewKlogr(),
 			Scheme: scheme,

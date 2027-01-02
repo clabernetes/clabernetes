@@ -27,4 +27,7 @@
   value: {{ .Values.plannerPool.enabled | quote }}
 - name: C9S_DIAGNOSTICS
   value: {{ .Values.manager.diagnostics | default false | quote }}
+{{- with .Values.manager.extraEnv }}
+{{ toYaml . }}
+{{- end }}
 {{- end -}}

@@ -545,6 +545,9 @@ func startDeviceCarrierWatch(
 			}
 		}
 		output.WriteString(verdict + "\n")
+		// Nothing reads the pipe past this point: close it, or Wait blocks on the goroutine
+		// copying later events into it.
+		_ = streamReader.Close()
 		cancel()
 		if waitErr := cmd.Wait(); waitErr != nil && ctx.Err() == nil {
 			t.Logf("carrier watch in %q exited with %v", device.podName, waitErr)

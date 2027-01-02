@@ -10,3 +10,13 @@ func WithLogger(logger func(...any)) Option {
 		m.loggers = append(m.loggers, logger)
 	}
 }
+
+// WithRecordSink hands every Record that is logged to sink, besides the formatted message that
+// goes to the loggers. sink is called on the logging goroutine of the caller and must not block or
+// log through this Manager. flush, if not nil, is called at the end of Manager.Flush.
+func WithRecordSink(sink func(Record), flush func()) Option {
+	return func(m *manager) {
+		m.sink = sink
+		m.sinkFlush = flush
+	}
+}

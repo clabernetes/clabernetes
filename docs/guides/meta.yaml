@@ -12,6 +12,7 @@ pages:
   - persistence
   - resource-management
   - scaling-performance
+  - telemetry
   - nokia-srsim
   - nokia-eda
   - juniper-vjunos-router

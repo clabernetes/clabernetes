@@ -13,6 +13,9 @@
     "manager": {
       "type": "object",
       "properties": {
+        "extraEnv": {
+          "type": "array"
+        },
         "deploymentAnnotations": {
           "type": "object"
         },
